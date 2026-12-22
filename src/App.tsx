@@ -12,12 +12,27 @@ import {
 import RequestForm from "@/components/RequestForm";
 import AdminPanel from "@/components/AdminPanel";
 import AdminLogin from "@/components/AdminLogin";
+import ErrorScreen from "@/components/ErrorScreen";
+import { supabaseConfigError } from "@/lib/supabase";
 import { useAuth } from "@/hooks/useAuth";
 import { useScheduleData } from "@/hooks/useScheduleData";
 import { useCdhfAppointments } from "@/hooks/useCdhfAppointments";
 import { useItinerantAppointments } from "@/hooks/useItinerantAppointments";
 
 export default function App() {
+  if (supabaseConfigError) {
+    return (
+      <ErrorScreen
+        title="Configuración de Supabase incompleta"
+        message={supabaseConfigError}
+      />
+    );
+  }
+
+  return <AgendaApp />;
+}
+
+function AgendaApp() {
   const {
     user,
     profile,

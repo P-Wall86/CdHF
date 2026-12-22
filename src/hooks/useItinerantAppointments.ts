@@ -161,32 +161,45 @@ export function useItinerantAppointments() {
       setLoading(true);
       setError(null);
 
-      const { data, error: queryError } = await db
-        .from("itinerant_appointments")
-        .select("*")
-        .eq("user_id", userId)
-        .order("date", { ascending: true })
-        .order("time", { ascending: true });
+      try {
+        const { data, error: queryError } = await db
+          .from("itinerant_appointments")
+          .select("*")
+          .eq("user_id", userId)
+          .order("date", { ascending: true })
+          .order("time", { ascending: true });
 
-      if (!mountedRef.current || requestId !== requestIdRef.current) {
-        return { data: null, error: "La operación fue cancelada." };
-      }
+        if (!mountedRef.current || requestId !== requestIdRef.current) {
+          return { data: null, error: "La operación fue cancelada." };
+        }
 
-      if (queryError) {
+        if (queryError) {
+          const message = translateError(
+            queryError,
+            "No se pudieron cargar sus turnos itinerantes."
+          );
+          setError(message);
+          setLoading(false);
+          return { data: null, error: message };
+        }
+
+        const rows = sortAppointments(data ?? []);
+        setAppointments(rows);
+        setError(null);
+        setLoading(false);
+        return { data: rows, error: null };
+      } catch (unexpectedError) {
+        if (!mountedRef.current || requestId !== requestIdRef.current) {
+          return { data: null, error: "La operación fue cancelada." };
+        }
         const message = translateError(
-          queryError,
+          unexpectedError,
           "No se pudieron cargar sus turnos itinerantes."
         );
         setError(message);
         setLoading(false);
         return { data: null, error: message };
       }
-
-      const rows = sortAppointments(data ?? []);
-      setAppointments(rows);
-      setError(null);
-      setLoading(false);
-      return { data: rows, error: null };
     },
     []
   );
@@ -207,35 +220,49 @@ export function useItinerantAppointments() {
       setError(null);
 
       const { start, end } = getMonthRange(month);
-      const { data, error: queryError } = await db
-        .from("itinerant_appointments")
-        .select("*")
-        .gte("date", start)
-        .lt("date", end)
-        .order("date", { ascending: true })
-        .order("time", { ascending: true });
 
-      if (!mountedRef.current || requestId !== requestIdRef.current) {
-        return { data: null, error: "La operación fue cancelada." };
-      }
+      try {
+        const { data, error: queryError } = await db
+          .from("itinerant_appointments")
+          .select("*")
+          .gte("date", start)
+          .lt("date", end)
+          .order("date", { ascending: true })
+          .order("time", { ascending: true });
 
-      if (queryError) {
+        if (!mountedRef.current || requestId !== requestIdRef.current) {
+          return { data: null, error: "La operación fue cancelada." };
+        }
+
+        if (queryError) {
+          const message = translateError(
+            queryError,
+            "No se pudieron cargar los turnos itinerantes del mes."
+          );
+          setError(message);
+          setLoading(false);
+          return { data: null, error: message };
+        }
+
+        const rows = sortAppointments(
+          (data ?? []).filter((row) => monthKeyFromDate(row.date) === month)
+        );
+        setAppointments(rows);
+        setError(null);
+        setLoading(false);
+        return { data: rows, error: null };
+      } catch (unexpectedError) {
+        if (!mountedRef.current || requestId !== requestIdRef.current) {
+          return { data: null, error: "La operación fue cancelada." };
+        }
         const message = translateError(
-          queryError,
+          unexpectedError,
           "No se pudieron cargar los turnos itinerantes del mes."
         );
         setError(message);
         setLoading(false);
         return { data: null, error: message };
       }
-
-      const rows = sortAppointments(
-        (data ?? []).filter((row) => monthKeyFromDate(row.date) === month)
-      );
-      setAppointments(rows);
-      setError(null);
-      setLoading(false);
-      return { data: rows, error: null };
     },
     []
   );

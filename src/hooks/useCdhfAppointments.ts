@@ -231,37 +231,51 @@ export function useCdhfAppointments() {
       }
 
       const { start, end } = getMonthRange(targetMonth);
-      const { data, error: queryError } = await db
-        .from("cdhf_appointments")
-        .select("*")
-        .gte("date", start)
-        .lt("date", end)
-        .order("date", { ascending: true })
-        .order("time", { ascending: true });
 
-      if (!mountedRef.current) {
-        return { data: null, error: "La operación fue cancelada." };
-      }
+      try {
+        const { data, error: queryError } = await db
+          .from("cdhf_appointments")
+          .select("*")
+          .gte("date", start)
+          .lt("date", end)
+          .order("date", { ascending: true })
+          .order("time", { ascending: true });
 
-      if (queryError) {
+        if (!mountedRef.current) {
+          return { data: null, error: "La operación fue cancelada." };
+        }
+
+        if (queryError) {
+          const message = translateError(
+            queryError,
+            "No se pudieron cargar las citas del mes."
+          );
+          setError(message);
+          setLoading(false);
+          return { data: null, error: message };
+        }
+
+        const rows = sortAppointments(
+          (data ?? []).filter(
+            (row) => monthKeyFromDate(row.date) === targetMonth
+          )
+        );
+        setAppointments(rows);
+        setError(null);
+        setLoading(false);
+        return { data: rows, error: null };
+      } catch (unexpectedError) {
+        if (!mountedRef.current) {
+          return { data: null, error: "La operación fue cancelada." };
+        }
         const message = translateError(
-          queryError,
+          unexpectedError,
           "No se pudieron cargar las citas del mes."
         );
         setError(message);
         setLoading(false);
         return { data: null, error: message };
       }
-
-      const rows = sortAppointments(
-        (data ?? []).filter(
-          (row) => monthKeyFromDate(row.date) === targetMonth
-        )
-      );
-      setAppointments(rows);
-      setError(null);
-      setLoading(false);
-      return { data: rows, error: null };
     },
     [activeMonth]
   );

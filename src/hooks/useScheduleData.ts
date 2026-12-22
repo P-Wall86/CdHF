@@ -162,52 +162,65 @@ export function useScheduleData() {
     setLoading(true);
     setError(null);
 
-    const [tripsResult, blockedDatesResult, configsResult] = await Promise.all([
-      db
-        .from("temple_trips")
-        .select("*")
-        .eq("is_active", true)
-        .order("date", { ascending: true }),
-      db
-        .from("blocked_dates")
-        .select("*")
-        .order("date", { ascending: true }),
-      db
-        .from("schedule_configs")
-        .select("*")
-        .eq("is_active", true)
-        .order("day_of_week", { ascending: true })
-        .order("start_time", { ascending: true }),
-    ]);
+    try {
+      const [tripsResult, blockedDatesResult, configsResult] = await Promise.all([
+        db
+          .from("temple_trips")
+          .select("*")
+          .eq("is_active", true)
+          .order("date", { ascending: true }),
+        db
+          .from("blocked_dates")
+          .select("*")
+          .order("date", { ascending: true }),
+        db
+          .from("schedule_configs")
+          .select("*")
+          .eq("is_active", true)
+          .order("day_of_week", { ascending: true })
+          .order("start_time", { ascending: true }),
+      ]);
 
-    if (!mountedRef.current) {
-      return { data: null, error: "La operación fue cancelada." };
-    }
+      if (!mountedRef.current) {
+        return { data: null, error: "La operación fue cancelada." };
+      }
 
-    const firstError =
-      tripsResult.error ?? blockedDatesResult.error ?? configsResult.error;
+      const firstError =
+        tripsResult.error ?? blockedDatesResult.error ?? configsResult.error;
 
-    if (firstError) {
+      if (firstError) {
+        const message = translateError(
+          firstError,
+          "No se pudieron cargar los horarios, fechas bloqueadas y viajes al templo."
+        );
+        setError(message);
+        setLoading(false);
+        return { data: null, error: message };
+      }
+
+      if (tripsResult.data) setTempleTrips(sortTempleTrips(tripsResult.data));
+      if (blockedDatesResult.data) {
+        setBlockedDates(sortBlockedDates(blockedDatesResult.data));
+      }
+      if (configsResult.data) {
+        setScheduleConfigs(sortScheduleConfigs(configsResult.data));
+      }
+
+      setError(null);
+      setLoading(false);
+      return { data: true, error: null };
+    } catch (unexpectedError) {
+      if (!mountedRef.current) {
+        return { data: null, error: "La operación fue cancelada." };
+      }
       const message = translateError(
-        firstError,
+        unexpectedError,
         "No se pudieron cargar los horarios, fechas bloqueadas y viajes al templo."
       );
       setError(message);
       setLoading(false);
       return { data: null, error: message };
     }
-
-    if (tripsResult.data) setTempleTrips(sortTempleTrips(tripsResult.data));
-    if (blockedDatesResult.data) {
-      setBlockedDates(sortBlockedDates(blockedDatesResult.data));
-    }
-    if (configsResult.data) {
-      setScheduleConfigs(sortScheduleConfigs(configsResult.data));
-    }
-
-    setError(null);
-    setLoading(false);
-    return { data: true, error: null };
   }, []);
 
   useEffect(() => {

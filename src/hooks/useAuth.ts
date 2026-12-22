@@ -69,32 +69,56 @@ export function useAuth() {
 
   useEffect(() => {
     let active = true;
+    let subscription: { unsubscribe: () => void } | null = null;
 
-    void supabase.auth.getSession().then(({ data: { session } }) => {
-      if (!active) return;
-      const sessionUser = session?.user ?? null;
-      setUser(sessionUser);
-      if (!sessionUser) {
+    const loadSession = async () => {
+      try {
+        const {
+          data: { session },
+          error,
+        } = await supabase.auth.getSession();
+        if (!active) return;
+        if (error) {
+          console.error("Error al recuperar la sesión:", error.message);
+        }
+        const sessionUser = session?.user ?? null;
+        setUser(sessionUser);
+        if (!sessionUser) {
+          setProfile(null);
+          setLoading(false);
+        }
+      } catch (error) {
+        console.error("Error inesperado al recuperar la sesión:", error);
+        if (!active) return;
+        setUser(null);
         setProfile(null);
         setLoading(false);
       }
-    });
+    };
 
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (!active) return;
-      const nextUser = session?.user ?? null;
-      setUser(nextUser);
-      if (!nextUser) {
-        setProfile(null);
-        setLoading(false);
-      }
-    });
+    void loadSession();
+
+    try {
+      const {
+        data: { subscription: authSubscription },
+      } = supabase.auth.onAuthStateChange((_event, session) => {
+        if (!active) return;
+        const nextUser = session?.user ?? null;
+        setUser(nextUser);
+        if (!nextUser) {
+          setProfile(null);
+          setLoading(false);
+        }
+      });
+      subscription = authSubscription;
+    } catch (error) {
+      console.error("No se pudo suscribir a los cambios de sesión:", error);
+      if (active) setLoading(false);
+    }
 
     return () => {
       active = false;
-      subscription.unsubscribe();
+      subscription?.unsubscribe();
     };
   }, []);
 
@@ -110,20 +134,27 @@ export function useAuth() {
     setLoading(true);
 
     void (async () => {
-      const { data, error } = await supabase
-        .from("profiles")
-        .select("*")
-        .eq("id", userId)
-        .maybeSingle();
+      try {
+        const { data, error } = await supabase
+          .from("profiles")
+          .select("*")
+          .eq("id", userId)
+          .maybeSingle();
 
-      if (!active) return;
-      if (error) {
-        console.error("Error al cargar el perfil:", error.message);
+        if (!active) return;
+        if (error) {
+          console.error("Error al cargar el perfil:", error.message);
+          setProfile(null);
+        } else {
+          setProfile(data);
+        }
+      } catch (error) {
+        if (!active) return;
+        console.error("Error inesperado al cargar el perfil:", error);
         setProfile(null);
-      } else {
-        setProfile(data);
+      } finally {
+        if (active) setLoading(false);
       }
-      setLoading(false);
     })();
 
     return () => {
