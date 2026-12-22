@@ -46,9 +46,9 @@ export default function App() {
     error: cdhfError,
     refresh: refreshCdhfAppointments,
     createAppointment: createCdhfAppointment,
-    lookupByManagementCode,
-    updateByManagementCode,
-    cancelByManagementCode,
+    lookupByPhone,
+    updateByPhone,
+    cancelByPhone,
     updateAppointment: updateCdhfAppointment,
     cancelAppointment: cancelCdhfAppointment,
   } = useCdhfAppointments();
@@ -177,9 +177,9 @@ export default function App() {
           <TabsContent value="solicitar">
             <RequestForm
               onCreateCdhf={createCdhfAppointment}
-              onLookupCdhf={lookupByManagementCode}
-              onUpdateCdhf={updateByManagementCode}
-              onCancelCdhf={cancelByManagementCode}
+              onLookupCdhf={lookupByPhone}
+              onUpdateCdhf={updateByPhone}
+              onCancelCdhf={cancelByPhone}
               onCreateItinerant={createItinerantAppointment}
               isThfLeader={isThfLeader}
               isAdmin={isAdmin}

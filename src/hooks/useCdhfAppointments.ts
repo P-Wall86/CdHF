@@ -25,29 +25,31 @@ type CdhfRpcFunctions = {
     };
     Returns: CdhfAppointmentRow;
   };
-  get_cdhf_appointment_by_code: {
+  get_cdhf_appointments_by_phone: {
     Args: {
-      p_code: string;
+      p_phone: string;
     };
-    Returns: CdhfAppointmentRow | null;
+    Returns: CdhfAppointmentRow[];
   };
-  update_cdhf_appointment_by_code: {
+  update_cdhf_appointment_by_id: {
     Args: {
-      p_code: string;
+      p_id: string;
+      p_phone: string;
       p_date: string | null;
       p_time: string | null;
       p_modality: Modality | null;
       p_full_name: string | null;
-      p_phone: string | null;
+      p_new_phone: string | null;
       p_has_lds_account: boolean | null;
       p_calling: string | null;
       p_people_count: number | null;
     };
     Returns: CdhfAppointmentRow | null;
   };
-  cancel_cdhf_appointment_by_code: {
+  cancel_cdhf_appointment_by_id: {
     Args: {
-      p_code: string;
+      p_id: string;
+      p_phone: string;
       p_reason: string;
     };
     Returns: CdhfAppointmentRow | null;
@@ -162,10 +164,6 @@ function getMonthRange(monthKey: string): { start: string; end: string } {
   const nextMonth = new Date(Date.UTC(year, month, 1));
   const end = nextMonth.toISOString().slice(0, 10);
   return { start, end };
-}
-
-function normalizeManagementCode(code: string): string {
-  return code.trim().toUpperCase();
 }
 
 function sortAppointments(
@@ -307,58 +305,65 @@ export function useCdhfAppointments() {
     []
   );
 
-  const lookupByManagementCode = useCallback(
-    async (code: string): Promise<CdhfAppointmentsResult<CdhfAppointment>> => {
-      const normalizedCode = normalizeManagementCode(code);
-      if (!normalizedCode) {
-        return { data: null, error: "Ingrese el código de gestión." };
+  const lookupByPhone = useCallback(
+    async (
+      phone: string
+    ): Promise<CdhfAppointmentsResult<CdhfAppointment[]>> => {
+      const trimmedPhone = phone.trim();
+      if (!trimmedPhone) {
+        return { data: null, error: "Ingrese su número de teléfono." };
       }
 
       const { data, error: rpcError } = await db.rpc(
-        "get_cdhf_appointment_by_code",
-        { p_code: normalizedCode }
+        "get_cdhf_appointments_by_phone",
+        { p_phone: trimmedPhone }
       );
 
       if (rpcError) {
         return {
           data: null,
-          error: translateError(rpcError, "No se pudo consultar la cita."),
-        };
-      }
-      if (!data) {
-        return {
-          data: null,
-          error: "No se encontró una cita con ese código.",
+          error: translateError(
+            rpcError,
+            "No se pudieron consultar las citas."
+          ),
         };
       }
 
-      return { data, error: null };
+      return {
+        data: sortAppointments((data ?? []) as CdhfAppointment[]),
+        error: null,
+      };
     },
     []
   );
 
-  const updateByManagementCode = useCallback(
+  const updateByPhone = useCallback(
     async (
-      code: string,
+      id: string,
+      phone: string,
       patch: CdhfAppointmentPublicUpdate
     ): Promise<CdhfAppointmentsResult<CdhfAppointment>> => {
-      const normalizedCode = normalizeManagementCode(code);
-      if (!normalizedCode) {
-        return { data: null, error: "Ingrese el código de gestión." };
+      if (!id.trim()) {
+        return { data: null, error: "No se indicó la cita a actualizar." };
+      }
+      const trimmedPhone = phone.trim();
+      if (!trimmedPhone) {
+        return { data: null, error: "Ingrese su número de teléfono." };
       }
       if (!Object.values(patch).some((value) => value !== undefined)) {
         return { data: null, error: "No hay cambios para guardar." };
       }
 
       const { data, error: rpcError } = await db.rpc(
-        "update_cdhf_appointment_by_code",
+        "update_cdhf_appointment_by_id",
         {
-          p_code: normalizedCode,
+          p_id: id,
+          p_phone: trimmedPhone,
           p_date: patch.date ?? null,
           p_time: patch.time ?? null,
           p_modality: patch.modality ?? null,
           p_full_name: patch.full_name ?? null,
-          p_phone: patch.phone ?? null,
+          p_new_phone: patch.phone ?? null,
           p_has_lds_account: patch.has_lds_account ?? null,
           p_calling: patch.calling ?? null,
           p_people_count: patch.people_count ?? null,
@@ -374,7 +379,8 @@ export function useCdhfAppointments() {
       if (!data) {
         return {
           data: null,
-          error: "No se encontró una cita activa con ese código.",
+          error:
+            "No se encontró una cita activa con ese teléfono.",
         };
       }
 
@@ -384,24 +390,29 @@ export function useCdhfAppointments() {
     [syncAppointment]
   );
 
-  const cancelByManagementCode = useCallback(
+  const cancelByPhone = useCallback(
     async (
-      code: string,
+      id: string,
+      phone: string,
       reason: string
     ): Promise<CdhfAppointmentsResult<CdhfAppointment>> => {
-      const normalizedCode = normalizeManagementCode(code);
+      if (!id.trim()) {
+        return { data: null, error: "No se indicó la cita a cancelar." };
+      }
+      const trimmedPhone = phone.trim();
       const trimmedReason = reason.trim();
-      if (!normalizedCode) {
-        return { data: null, error: "Ingrese el código de gestión." };
+      if (!trimmedPhone) {
+        return { data: null, error: "Ingrese su número de teléfono." };
       }
       if (!trimmedReason) {
         return { data: null, error: "Debe indicar el motivo de cancelación." };
       }
 
       const { data, error: rpcError } = await db.rpc(
-        "cancel_cdhf_appointment_by_code",
+        "cancel_cdhf_appointment_by_id",
         {
-          p_code: normalizedCode,
+          p_id: id,
+          p_phone: trimmedPhone,
           p_reason: trimmedReason,
         }
       );
@@ -415,7 +426,8 @@ export function useCdhfAppointments() {
       if (!data) {
         return {
           data: null,
-          error: "No se encontró una cita activa con ese código.",
+          error:
+            "No se encontró una cita activa con ese teléfono.",
         };
       }
 
@@ -514,9 +526,9 @@ export function useCdhfAppointments() {
     error,
     refresh,
     createAppointment,
-    lookupByManagementCode,
-    updateByManagementCode,
-    cancelByManagementCode,
+    lookupByPhone,
+    updateByPhone,
+    cancelByPhone,
     updateAppointment,
     cancelAppointment,
   };

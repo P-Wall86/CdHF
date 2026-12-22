@@ -201,8 +201,8 @@ $$;
 
 -- ============================================================================
 -- Public CdHF appointment RPCs (SECURITY DEFINER)
--- Public users manage their own appointment through the management code
--- without opening public SELECT/UPDATE policies on cdhf_appointments.
+-- Public users manage their own appointments through their registered phone
+-- number without opening public SELECT/UPDATE policies on cdhf_appointments.
 -- ============================================================================
 
 create or replace function public.create_cdhf_appointment(
@@ -251,10 +251,14 @@ begin
 end;
 $$;
 
-create or replace function public.get_cdhf_appointment_by_code(
-  p_code text
+drop function if exists public.get_cdhf_appointment_by_code(text);
+drop function if exists public.update_cdhf_appointment_by_code(text, date, time, public.modality_type, text, text, boolean, text, integer);
+drop function if exists public.cancel_cdhf_appointment_by_code(text, text);
+
+create or replace function public.get_cdhf_appointments_by_phone(
+  p_phone text
 )
-returns public.cdhf_appointments
+returns setof public.cdhf_appointments
 language sql
 stable
 security definer
@@ -262,17 +266,20 @@ set search_path = public
 as $$
   select *
   from public.cdhf_appointments
-  where management_code = upper(trim(p_code))
-  limit 1;
+  where regexp_replace(trim(coalesce(p_phone, '')), '[^0-9]', '', 'g') <> ''
+    and regexp_replace(phone, '[^0-9]', '', 'g') =
+      regexp_replace(trim(p_phone), '[^0-9]', '', 'g')
+  order by date asc, time asc, created_at asc;
 $$;
 
-create or replace function public.update_cdhf_appointment_by_code(
-  p_code text,
+create or replace function public.update_cdhf_appointment_by_id(
+  p_id uuid,
+  p_phone text,
   p_date date default null,
   p_time time default null,
   p_modality public.modality_type default null,
   p_full_name text default null,
-  p_phone text default null,
+  p_new_phone text default null,
   p_has_lds_account boolean default null,
   p_calling text default null,
   p_people_count integer default null
@@ -285,17 +292,23 @@ as $$
 declare
   updated_row public.cdhf_appointments;
 begin
+  if regexp_replace(trim(coalesce(p_phone, '')), '[^0-9]', '', 'g') = '' then
+    return null;
+  end if;
+
   update public.cdhf_appointments as appt
   set
     date = coalesce(p_date, appt.date),
     time = coalesce(p_time, appt.time),
     modality = coalesce(p_modality, appt.modality),
     full_name = coalesce(p_full_name, appt.full_name),
-    phone = coalesce(p_phone, appt.phone),
+    phone = coalesce(nullif(trim(p_new_phone), ''), appt.phone),
     has_lds_account = coalesce(p_has_lds_account, appt.has_lds_account),
     calling = coalesce(p_calling, appt.calling),
     people_count = coalesce(p_people_count, appt.people_count)
-  where appt.management_code = upper(trim(p_code))
+  where appt.id = p_id
+    and regexp_replace(appt.phone, '[^0-9]', '', 'g') =
+      regexp_replace(trim(p_phone), '[^0-9]', '', 'g')
     and appt.status <> 'cancelled'
   returning * into updated_row;
 
@@ -307,8 +320,9 @@ begin
 end;
 $$;
 
-create or replace function public.cancel_cdhf_appointment_by_code(
-  p_code text,
+create or replace function public.cancel_cdhf_appointment_by_id(
+  p_id uuid,
+  p_phone text,
   p_reason text
 )
 returns public.cdhf_appointments
@@ -324,11 +338,17 @@ begin
       using errcode = '22023';
   end if;
 
+  if regexp_replace(trim(coalesce(p_phone, '')), '[^0-9]', '', 'g') = '' then
+    return null;
+  end if;
+
   update public.cdhf_appointments as appt
   set
     status = 'cancelled',
     cancellation_reason = trim(p_reason)
-  where appt.management_code = upper(trim(p_code))
+  where appt.id = p_id
+    and regexp_replace(appt.phone, '[^0-9]', '', 'g') =
+      regexp_replace(trim(p_phone), '[^0-9]', '', 'g')
     and appt.status <> 'cancelled'
   returning * into updated_row;
 
@@ -511,11 +531,11 @@ grant execute on function public.is_thf_leader() to authenticated;
 revoke all on function public.create_cdhf_appointment(date, time, public.modality_type, text, text, boolean, text, integer) from public;
 grant execute on function public.create_cdhf_appointment(date, time, public.modality_type, text, text, boolean, text, integer) to anon, authenticated;
 
-revoke all on function public.get_cdhf_appointment_by_code(text) from public;
-grant execute on function public.get_cdhf_appointment_by_code(text) to anon, authenticated;
+revoke all on function public.get_cdhf_appointments_by_phone(text) from public;
+grant execute on function public.get_cdhf_appointments_by_phone(text) to anon, authenticated;
 
-revoke all on function public.update_cdhf_appointment_by_code(text, date, time, public.modality_type, text, text, boolean, text, integer) from public;
-grant execute on function public.update_cdhf_appointment_by_code(text, date, time, public.modality_type, text, text, boolean, text, integer) to anon, authenticated;
+revoke all on function public.update_cdhf_appointment_by_id(uuid, text, date, time, public.modality_type, text, text, boolean, text, integer) from public;
+grant execute on function public.update_cdhf_appointment_by_id(uuid, text, date, time, public.modality_type, text, text, boolean, text, integer) to anon, authenticated;
 
-revoke all on function public.cancel_cdhf_appointment_by_code(text, text) from public;
-grant execute on function public.cancel_cdhf_appointment_by_code(text, text) to anon, authenticated;
+revoke all on function public.cancel_cdhf_appointment_by_id(uuid, text, text) from public;
+grant execute on function public.cancel_cdhf_appointment_by_id(uuid, text, text) to anon, authenticated;

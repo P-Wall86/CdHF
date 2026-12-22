@@ -6,7 +6,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -25,9 +25,10 @@ import {
   CalendarPlus,
   CheckCircle2,
   Edit3,
-  KeyRound,
   Loader2,
   MapPin,
+  MessageCircle,
+  Phone,
   Save,
   Search,
   User,
@@ -54,14 +55,16 @@ interface Props {
     input: CdhfAppointmentInput
   ) => Promise<CdhfAppointmentsResult<CdhfAppointment>>;
   onLookupCdhf: (
-    code: string
-  ) => Promise<CdhfAppointmentsResult<CdhfAppointment>>;
+    phone: string
+  ) => Promise<CdhfAppointmentsResult<CdhfAppointment[]>>;
   onUpdateCdhf: (
-    code: string,
+    id: string,
+    phone: string,
     patch: CdhfAppointmentPublicUpdate
   ) => Promise<CdhfAppointmentsResult<CdhfAppointment>>;
   onCancelCdhf: (
-    code: string,
+    id: string,
+    phone: string,
     reason: string
   ) => Promise<CdhfAppointmentsResult<CdhfAppointment>>;
   onCreateItinerant?: (
@@ -130,10 +133,24 @@ const statusStyles: Record<AppointmentStatus, string> = {
   cancelled: "border-rose-200 bg-rose-50 text-rose-700",
 };
 
+function formatTime(time: string): string {
+  return time.slice(0, 5);
+}
+
+function sortCdhfAppointments(
+  appointments: CdhfAppointment[]
+): CdhfAppointment[] {
+  return [...appointments].sort(
+    (a, b) =>
+      `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`) ||
+      a.created_at.localeCompare(b.created_at)
+  );
+}
+
 function appointmentToCdhfForm(appointment: CdhfAppointment): CdhfForm {
   return {
     date: appointment.date,
-    time: appointment.time,
+    time: formatTime(appointment.time),
     modality: appointment.modality,
     full_name: appointment.full_name,
     phone: appointment.phone,
@@ -141,6 +158,18 @@ function appointmentToCdhfForm(appointment: CdhfAppointment): CdhfForm {
     calling: appointment.calling,
     people_count: String(appointment.people_count),
   };
+}
+
+function buildWhatsAppReceiptUrl(appointment: CdhfAppointment): string {
+  const text = [
+    "Comprobante de solicitud de cita CdHF",
+    `Nombre: ${appointment.full_name}`,
+    `Día: ${appointment.date}`,
+    `Hora: ${formatTime(appointment.time)} hs`,
+    `Modalidad: ${modalityLabels[appointment.modality]}`,
+    "Centro de Historia Familiar · Estaca Posadas",
+  ].join("\n");
+  return `https://wa.me/?text=${encodeURIComponent(text)}`;
 }
 
 function validateCdhfForm(form: CdhfForm): FormErrors {
@@ -349,17 +378,21 @@ export default function RequestForm({
   const [cdhfError, setCdhfError] = useState<string | null>(null);
   const [createdCdhf, setCreatedCdhf] = useState<CdhfAppointment | null>(null);
 
-  // Manage CdHF appointment by management code
-  const [manageCode, setManageCode] = useState("");
+  // Manage CdHF appointments by registered phone
+  const [lookupPhone, setLookupPhone] = useState("");
   const [lookupLoading, setLookupLoading] = useState(false);
   const [lookupError, setLookupError] = useState<string | null>(null);
-  const [managedAppointment, setManagedAppointment] =
-    useState<CdhfAppointment | null>(null);
+  const [lookupAttempted, setLookupAttempted] = useState(false);
+  const [managedAppointments, setManagedAppointments] = useState<
+    CdhfAppointment[]
+  >([]);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [manageForm, setManageForm] = useState<CdhfForm>(emptyCdhfForm);
   const [manageErrors, setManageErrors] = useState<FormErrors>({});
   const [updateLoading, setUpdateLoading] = useState(false);
   const [updateError, setUpdateError] = useState<string | null>(null);
   const [updateSuccess, setUpdateSuccess] = useState<string | null>(null);
+  const [cancellingId, setCancellingId] = useState<string | null>(null);
   const [cancelReason, setCancelReason] = useState("");
   const [cancelLoading, setCancelLoading] = useState(false);
   const [cancelError, setCancelError] = useState<string | null>(null);
@@ -438,10 +471,10 @@ export default function RequestForm({
     }
   };
 
-  const lookupByCode = async (codeValue: string) => {
-    const code = codeValue.trim();
-    if (!code) {
-      setLookupError("Ingrese el código de gestión.");
+  const lookupByPhone = async (phoneValue: string) => {
+    const phone = phoneValue.trim();
+    if (!phone) {
+      setLookupError("Ingrese su número de teléfono.");
       return;
     }
 
@@ -450,37 +483,84 @@ export default function RequestForm({
     setUpdateError(null);
     setUpdateSuccess(null);
     setCancelError(null);
+    setEditingId(null);
+    setCancellingId(null);
+    setCancelReason("");
 
     try {
-      const result = await onLookupCdhf(code);
+      const result = await onLookupCdhf(phone);
       if (result.error || !result.data) {
-        setManagedAppointment(null);
+        setManagedAppointments([]);
         setLookupError(
-          result.error ?? "No se encontró una cita con ese código."
+          result.error ?? "No se pudieron consultar las citas."
         );
       } else {
-        setManagedAppointment(result.data);
-        setManageForm(appointmentToCdhfForm(result.data));
+        setManagedAppointments(sortCdhfAppointments(result.data));
+        setLookupPhone(phone);
         setManageErrors({});
-        setManageCode(result.data.management_code);
-        setCancelReason("");
       }
     } catch {
-      setManagedAppointment(null);
+      setManagedAppointments([]);
       setLookupError("Ocurrió un error inesperado. Intente nuevamente.");
     } finally {
       setLookupLoading(false);
+      setLookupAttempted(true);
     }
   };
 
   const handleLookup = (e: React.FormEvent) => {
     e.preventDefault();
-    void lookupByCode(manageCode);
+    void lookupByPhone(lookupPhone);
+  };
+
+  const applyManagedUpdate = (updated: CdhfAppointment) => {
+    setManagedAppointments((prev) =>
+      sortCdhfAppointments(
+        prev.map((item) => (item.id === updated.id ? updated : item))
+      )
+    );
+  };
+
+  const startEditing = (appointment: CdhfAppointment) => {
+    setEditingId(appointment.id);
+    setCancellingId(null);
+    setManageForm(appointmentToCdhfForm(appointment));
+    setManageErrors({});
+    setUpdateError(null);
+    setCancelError(null);
+    setUpdateSuccess(null);
+    setCancelReason("");
+  };
+
+  const stopEditing = () => {
+    if (updateLoading) return;
+    setEditingId(null);
+    setManageErrors({});
+    setUpdateError(null);
+  };
+
+  const startCancelling = (appointment: CdhfAppointment) => {
+    setCancellingId(appointment.id);
+    setEditingId(null);
+    setCancelReason("");
+    setCancelError(null);
+    setUpdateError(null);
+    setUpdateSuccess(null);
+  };
+
+  const stopCancelling = () => {
+    if (cancelLoading) return;
+    setCancellingId(null);
+    setCancelReason("");
+    setCancelError(null);
   };
 
   const handleUpdate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!managedAppointment) return;
+    const appointment = managedAppointments.find(
+      (item) => item.id === editingId
+    );
+    if (!appointment) return;
 
     const errors = validateCdhfForm(manageForm);
     setManageErrors(errors);
@@ -491,26 +571,30 @@ export default function RequestForm({
     setUpdateSuccess(null);
 
     try {
-      const result = await onUpdateCdhf(
-        managedAppointment.management_code,
-        {
-          date: manageForm.date,
-          time: manageForm.time,
-          modality: manageForm.modality,
-          full_name: manageForm.full_name.trim(),
-          phone: manageForm.phone.trim(),
-          has_lds_account: manageForm.has_lds_account,
-          calling: manageForm.calling.trim(),
-          people_count: Number(manageForm.people_count),
-        }
-      );
+      const result = await onUpdateCdhf(appointment.id, appointment.phone, {
+        date: manageForm.date,
+        time: manageForm.time,
+        modality: manageForm.modality,
+        full_name: manageForm.full_name.trim(),
+        phone: manageForm.phone.trim(),
+        has_lds_account: manageForm.has_lds_account,
+        calling: manageForm.calling.trim(),
+        people_count: Number(manageForm.people_count),
+      });
 
       if (result.error || !result.data) {
         setUpdateError(result.error ?? "No se pudo actualizar la cita.");
       } else {
-        setManagedAppointment(result.data);
-        setManageForm(appointmentToCdhfForm(result.data));
-        setUpdateSuccess("Cita actualizada correctamente.");
+        const phoneChanged =
+          result.data.phone.trim() !== appointment.phone.trim();
+        applyManagedUpdate(result.data);
+        setEditingId(null);
+        setManageErrors({});
+        setUpdateSuccess(
+          phoneChanged
+            ? "Cita actualizada correctamente. Use el nuevo teléfono para futuras consultas."
+            : "Cita actualizada correctamente."
+        );
       }
     } catch {
       setUpdateError("Ocurrió un error inesperado. Intente nuevamente.");
@@ -521,7 +605,10 @@ export default function RequestForm({
 
   const handleCancel = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!managedAppointment) return;
+    const appointment = managedAppointments.find(
+      (item) => item.id === cancellingId
+    );
+    if (!appointment) return;
 
     const reason = cancelReason.trim();
     if (!reason) {
@@ -535,14 +622,16 @@ export default function RequestForm({
 
     try {
       const result = await onCancelCdhf(
-        managedAppointment.management_code,
+        appointment.id,
+        appointment.phone,
         reason
       );
 
       if (result.error || !result.data) {
         setCancelError(result.error ?? "No se pudo cancelar la cita.");
       } else {
-        setManagedAppointment(result.data);
+        applyManagedUpdate(result.data);
+        setCancellingId(null);
         setCancelReason("");
         setUpdateSuccess("La cita fue cancelada correctamente.");
       }
@@ -610,7 +699,7 @@ export default function RequestForm({
           value="manage"
           className="h-10 gap-2 rounded-lg px-4 text-sm font-semibold data-[state=active]:bg-emerald-700 data-[state=active]:text-white"
         >
-          <KeyRound className="h-4 w-4" />
+          <Phone className="h-4 w-4" />
           Gestionar mi cita
         </TabsTrigger>
         <TabsTrigger
@@ -637,40 +726,89 @@ export default function RequestForm({
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-4">
-                  <div className="rounded-xl border border-emerald-200 bg-white p-4 text-center">
-                    <p className="text-xs font-semibold uppercase tracking-widest text-slate-500">
-                      Código de gestión
+                  <div className="grid gap-3 rounded-xl border border-emerald-200 bg-white p-4 text-sm text-slate-700 sm:grid-cols-2">
+                    <p>
+                      <span className="text-slate-500">Nombre: </span>
+                      <strong className="text-slate-800">
+                        {createdCdhf.full_name}
+                      </strong>
                     </p>
-                    <p className="mt-1 font-mono text-3xl font-bold tracking-[0.2em] text-emerald-800">
-                      {createdCdhf.management_code}
+                    <p>
+                      <span className="text-slate-500">Teléfono: </span>
+                      <strong className="text-slate-800">
+                        {createdCdhf.phone}
+                      </strong>
+                    </p>
+                    <p>
+                      <span className="text-slate-500">Día: </span>
+                      <strong className="text-slate-800">
+                        {createdCdhf.date}
+                      </strong>
+                    </p>
+                    <p>
+                      <span className="text-slate-500">Hora: </span>
+                      <strong className="text-slate-800">
+                        {formatTime(createdCdhf.time)} hs
+                      </strong>
+                    </p>
+                    <p>
+                      <span className="text-slate-500">Modalidad: </span>
+                      <strong className="text-slate-800">
+                        {modalityLabels[createdCdhf.modality]}
+                      </strong>
+                    </p>
+                    <p>
+                      <span className="text-slate-500">Personas: </span>
+                      <strong className="text-slate-800">
+                        {createdCdhf.people_count}
+                      </strong>
+                    </p>
+                    <p>
+                      <span className="text-slate-500">Llamamiento: </span>
+                      <strong className="text-slate-800">
+                        {createdCdhf.calling}
+                      </strong>
+                    </p>
+                    <p>
+                      <span className="text-slate-500">Cuenta LDS: </span>
+                      <strong className="text-slate-800">
+                        {createdCdhf.has_lds_account ? "Sí" : "No"}
+                      </strong>
                     </p>
                   </div>
                   <p className="text-sm text-emerald-900/80">
-                    Guarde este código. Lo necesitará para consultar, modificar
-                    o cancelar su cita sin iniciar sesión.
+                    Su cita quedó registrada como <strong>pendiente</strong> de
+                    confirmación. Para consultar, modificar o cancelar su cita,
+                    ingrese su número de teléfono en «Gestionar mi cita».
                   </p>
-                  <div className="rounded-xl border border-emerald-100 bg-white/70 p-3 text-sm text-slate-700">
-                    <p className="font-semibold text-slate-800">
-                      {createdCdhf.full_name}
-                    </p>
-                    <p>
-                      {createdCdhf.date} · {createdCdhf.time} hs ·{" "}
-                      {modalityLabels[createdCdhf.modality]}
-                    </p>
+                  <div className="flex flex-col gap-2 sm:flex-row">
+                    <a
+                      href={buildWhatsAppReceiptUrl(createdCdhf)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className={buttonVariants({
+                        variant: "outline",
+                        className:
+                          "gap-2 border-emerald-300 text-emerald-800 hover:bg-emerald-100",
+                      })}
+                    >
+                      <MessageCircle className="h-4 w-4" />
+                      Guardar comprobante en WhatsApp
+                    </a>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="gap-2 border-emerald-300 text-emerald-800 hover:bg-emerald-100"
+                      onClick={() => {
+                        setLookupPhone(createdCdhf.phone);
+                        setActiveTab("manage");
+                        void lookupByPhone(createdCdhf.phone);
+                      }}
+                    >
+                      <Phone className="h-4 w-4" />
+                      Consultar mis citas
+                    </Button>
                   </div>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className="gap-2 border-emerald-300 text-emerald-800 hover:bg-emerald-100"
-                    onClick={() => {
-                      setManageCode(createdCdhf.management_code);
-                      setActiveTab("manage");
-                      void lookupByCode(createdCdhf.management_code);
-                    }}
-                  >
-                    <KeyRound className="h-4 w-4" />
-                    Gestionar esta cita
-                  </Button>
                 </CardContent>
               </Card>
             )}
@@ -770,26 +908,27 @@ export default function RequestForm({
             <Card className="rounded-2xl border-emerald-900/10 bg-white shadow-md">
               <CardHeader className="border-b border-slate-100">
                 <CardTitle className="flex items-center gap-2 font-serif text-xl text-emerald-900">
-                  <KeyRound className="h-5 w-5 text-emerald-700" />
-                  Gestionar mi cita CdHF
+                  <Phone className="h-5 w-5 text-emerald-700" />
+                  Gestionar mis citas CdHF
                 </CardTitle>
                 <CardDescription>
-                  Ingrese el código de gestión que recibió al registrar su
-                  cita para consultarla, modificarla o cancelarla.
+                  Ingrese el número de teléfono con el que registró su cita
+                  para consultar, modificar o cancelar sus citas.
                 </CardDescription>
               </CardHeader>
               <CardContent className="pt-6">
                 <form onSubmit={handleLookup} className="space-y-4">
                   <div className="space-y-2">
-                    <Label htmlFor="manage-code">Código de gestión</Label>
+                    <Label htmlFor="manage-phone">Teléfono registrado</Label>
                     <div className="flex flex-col gap-2 sm:flex-row">
                       <Input
-                        id="manage-code"
-                        placeholder="Ej. A1B2C3D4"
-                        value={manageCode}
-                        onChange={(e) => setManageCode(e.target.value)}
+                        id="manage-phone"
+                        type="tel"
+                        autoComplete="tel"
+                        placeholder="Ej. 376 400-0000"
+                        value={lookupPhone}
+                        onChange={(e) => setLookupPhone(e.target.value)}
                         disabled={lookupLoading}
-                        className="font-mono uppercase tracking-widest"
                       />
                       <Button
                         type="submit"
@@ -797,11 +936,16 @@ export default function RequestForm({
                         disabled={lookupLoading}
                       >
                         {lookupLoading ? (
-                          <Loader2 className="h-4 w-4 animate-spin" />
+                          <>
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                            Buscando...
+                          </>
                         ) : (
-                          <Search className="h-4 w-4" />
+                          <>
+                            <Search className="h-4 w-4" />
+                            Buscar citas
+                          </>
                         )}
-                        Consultar
                       </Button>
                     </div>
                   </div>
@@ -810,207 +954,296 @@ export default function RequestForm({
               </CardContent>
             </Card>
 
-            {managedAppointment && (
-              <>
-                <Card className="rounded-2xl border-emerald-900/10 bg-white shadow-md">
-                  <CardHeader className="border-b border-slate-100">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <CardTitle className="font-serif text-xl text-emerald-900">
-                        Detalles de la cita
-                      </CardTitle>
-                      <Badge
-                        variant="outline"
-                        className={statusStyles[managedAppointment.status]}
-                      >
-                        {statusLabels[managedAppointment.status]}
-                      </Badge>
-                    </div>
-                    <CardDescription>
-                      Código:{" "}
-                      <span className="font-mono font-semibold tracking-wider text-emerald-800">
-                        {managedAppointment.management_code}
-                      </span>
-                    </CardDescription>
-                  </CardHeader>
-                  <CardContent className="space-y-4 pt-6">
-                    <div className="grid gap-3 text-sm sm:grid-cols-2">
-                      <p>
-                        <span className="text-slate-500">Nombre: </span>
-                        <span className="font-medium text-slate-800">
-                          {managedAppointment.full_name}
-                        </span>
-                      </p>
-                      <p>
-                        <span className="text-slate-500">Teléfono: </span>
-                        <span className="font-medium text-slate-800">
-                          {managedAppointment.phone}
-                        </span>
-                      </p>
-                      <p>
-                        <span className="text-slate-500">Fecha: </span>
-                        <span className="font-medium text-slate-800">
-                          {managedAppointment.date}
-                        </span>
-                      </p>
-                      <p>
-                        <span className="text-slate-500">Hora: </span>
-                        <span className="font-medium text-slate-800">
-                          {managedAppointment.time} hs
-                        </span>
-                      </p>
-                      <p>
-                        <span className="text-slate-500">Modalidad: </span>
-                        <span className="font-medium text-slate-800">
-                          {modalityLabels[managedAppointment.modality]}
-                        </span>
-                      </p>
-                      <p>
-                        <span className="text-slate-500">Personas: </span>
-                        <span className="font-medium text-slate-800">
-                          {managedAppointment.people_count}
-                        </span>
-                      </p>
-                      <p>
-                        <span className="text-slate-500">Llamamiento: </span>
-                        <span className="font-medium text-slate-800">
-                          {managedAppointment.calling}
-                        </span>
-                      </p>
-                      <p>
-                        <span className="text-slate-500">Cuenta LDS: </span>
-                        <span className="font-medium text-slate-800">
-                          {managedAppointment.has_lds_account ? "Sí" : "No"}
-                        </span>
-                      </p>
-                    </div>
+            {lookupLoading ? (
+              <div className="flex items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white py-12 text-sm text-slate-500 shadow-sm">
+                <Loader2 className="h-5 w-5 animate-spin text-emerald-700" />
+                Buscando citas con ese teléfono...
+              </div>
+            ) : lookupAttempted && !lookupError && managedAppointments.length === 0 ? (
+              <Card className="rounded-2xl border-slate-200 bg-white shadow-sm">
+                <CardContent className="flex flex-col items-center gap-2 p-8 text-center text-sm text-slate-600">
+                  <Search className="h-8 w-8 text-slate-400" />
+                  <p className="font-medium">
+                    No se encontraron citas CdHF para ese teléfono.
+                  </p>
+                  <p className="text-xs text-slate-400">
+                    Verifique el número ingresado e intente nuevamente.
+                  </p>
+                </CardContent>
+              </Card>
+            ) : managedAppointments.length > 0 ? (
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="font-serif text-xl font-bold text-emerald-900">
+                    Citas encontradas
+                  </h2>
+                  <Badge
+                    variant="outline"
+                    className="border-emerald-200 bg-emerald-50 text-emerald-800"
+                  >
+                    {managedAppointments.length} cita(s)
+                  </Badge>
+                </div>
 
-                    {managedAppointment.status === "cancelled" && (
-                      <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">
-                        <p className="font-semibold">Cita cancelada</p>
-                        <p className="mt-1">
-                          Motivo:{" "}
-                          {managedAppointment.cancellation_reason ??
-                            "Sin motivo registrado."}
-                        </p>
-                      </div>
-                    )}
+                <SuccessMessage message={updateSuccess} />
 
-                    <SuccessMessage message={updateSuccess} />
-                  </CardContent>
-                </Card>
+                {managedAppointments.map((appointment) => {
+                  const isEditing = editingId === appointment.id;
+                  const isCancelling = cancellingId === appointment.id;
+                  const isCancelled = appointment.status === "cancelled";
 
-                {managedAppointment.status !== "cancelled" && (
-                  <>
-                    <Card className="rounded-2xl border-emerald-900/10 bg-white shadow-md">
+                  return (
+                    <Card
+                      key={appointment.id}
+                      className="rounded-2xl border-emerald-900/10 bg-white shadow-md"
+                    >
                       <CardHeader className="border-b border-slate-100">
-                        <CardTitle className="flex items-center gap-2 font-serif text-xl text-emerald-900">
-                          <Edit3 className="h-5 w-5 text-emerald-700" />
-                          Modificar cita
-                        </CardTitle>
-                        <CardDescription>
-                          Actualice los datos de su cita y guarde los cambios.
-                        </CardDescription>
-                      </CardHeader>
-                      <CardContent className="pt-6">
-                        <form onSubmit={handleUpdate} className="space-y-5">
-                          <CdhfFields
-                            idPrefix="manage"
-                            form={manageForm}
-                            errors={manageErrors}
-                            disabled={updateLoading}
-                            onChange={setManageField}
-                          />
-                          <ErrorMessage message={updateError} />
-                          <Button
-                            type="submit"
-                            className="gap-2 bg-emerald-700 hover:bg-emerald-800"
-                            disabled={updateLoading}
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div>
+                            <CardTitle className="font-serif text-xl text-emerald-900">
+                              {appointment.date} ·{" "}
+                              {formatTime(appointment.time)} hs
+                            </CardTitle>
+                            <CardDescription className="mt-1">
+                              {appointment.full_name} ·{" "}
+                              {modalityLabels[appointment.modality]}
+                            </CardDescription>
+                          </div>
+                          <Badge
+                            variant="outline"
+                            className={statusStyles[appointment.status]}
                           >
-                            {updateLoading ? (
-                              <>
-                                <Loader2 className="h-4 w-4 animate-spin" />
-                                Guardando...
-                              </>
-                            ) : (
-                              <>
-                                <Save className="h-4 w-4" />
-                                Guardar cambios
-                              </>
-                            )}
-                          </Button>
-                        </form>
-                      </CardContent>
-                    </Card>
-
-                    <Card className="rounded-2xl border-rose-200 bg-rose-50/50 shadow-sm">
-                      <CardHeader className="border-b border-rose-100">
-                        <CardTitle className="flex items-center gap-2 font-serif text-xl text-rose-900">
-                          <XCircle className="h-5 w-5 text-rose-700" />
-                          Cancelar cita
-                        </CardTitle>
-                        <CardDescription className="text-rose-800/80">
-                          Indique el motivo de cancelación para confirmar.
-                        </CardDescription>
+                            {statusLabels[appointment.status]}
+                          </Badge>
+                        </div>
                       </CardHeader>
                       <CardContent className="space-y-4 pt-6">
-                        <form onSubmit={handleCancel} className="space-y-4">
-                          <div className="space-y-2">
-                            <Label htmlFor="cancel-reason">
-                              Motivo de cancelación
-                            </Label>
-                            <Textarea
-                              id="cancel-reason"
-                              placeholder="Ej. No podré asistir ese día"
-                              value={cancelReason}
-                              onChange={(e) => setCancelReason(e.target.value)}
-                              rows={3}
-                              disabled={cancelLoading}
-                            />
+                        <div className="grid gap-3 text-sm sm:grid-cols-2">
+                          <p>
+                            <span className="text-slate-500">Nombre: </span>
+                            <span className="font-medium text-slate-800">
+                              {appointment.full_name}
+                            </span>
+                          </p>
+                          <p>
+                            <span className="text-slate-500">Teléfono: </span>
+                            <span className="font-medium text-slate-800">
+                              {appointment.phone}
+                            </span>
+                          </p>
+                          <p>
+                            <span className="text-slate-500">Fecha: </span>
+                            <span className="font-medium text-slate-800">
+                              {appointment.date}
+                            </span>
+                          </p>
+                          <p>
+                            <span className="text-slate-500">Hora: </span>
+                            <span className="font-medium text-slate-800">
+                              {formatTime(appointment.time)} hs
+                            </span>
+                          </p>
+                          <p>
+                            <span className="text-slate-500">Modalidad: </span>
+                            <span className="font-medium text-slate-800">
+                              {modalityLabels[appointment.modality]}
+                            </span>
+                          </p>
+                          <p>
+                            <span className="text-slate-500">Personas: </span>
+                            <span className="font-medium text-slate-800">
+                              {appointment.people_count}
+                            </span>
+                          </p>
+                          <p>
+                            <span className="text-slate-500">Llamamiento: </span>
+                            <span className="font-medium text-slate-800">
+                              {appointment.calling}
+                            </span>
+                          </p>
+                          <p>
+                            <span className="text-slate-500">Cuenta LDS: </span>
+                            <span className="font-medium text-slate-800">
+                              {appointment.has_lds_account ? "Sí" : "No"}
+                            </span>
+                          </p>
+                        </div>
+
+                        {isCancelled && (
+                          <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">
+                            <p className="font-semibold">Cita cancelada</p>
+                            <p className="mt-1">
+                              Motivo:{" "}
+                              {appointment.cancellation_reason ??
+                                "Sin motivo registrado."}
+                            </p>
                           </div>
-                          <ErrorMessage message={cancelError} />
-                          <Button
-                            type="submit"
-                            variant="outline"
-                            className="gap-2 border-rose-300 text-rose-700 hover:bg-rose-100"
-                            disabled={cancelLoading}
-                          >
-                            {cancelLoading ? (
-                              <>
-                                <Loader2 className="h-4 w-4 animate-spin" />
-                                Cancelando...
-                              </>
-                            ) : (
-                              <>
-                                <XCircle className="h-4 w-4" />
-                                Cancelar cita
-                              </>
-                            )}
-                          </Button>
-                        </form>
+                        )}
+
+                        {!isCancelled && !isEditing && !isCancelling && (
+                          <div className="flex flex-wrap gap-2 border-t border-slate-100 pt-4">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              className="gap-2 border-emerald-300 text-emerald-800 hover:bg-emerald-50"
+                              onClick={() => startEditing(appointment)}
+                            >
+                              <Edit3 className="h-4 w-4" />
+                              Editar
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              className="gap-2 border-rose-300 text-rose-700 hover:bg-rose-50"
+                              onClick={() => startCancelling(appointment)}
+                            >
+                              <XCircle className="h-4 w-4" />
+                              Cancelar cita
+                            </Button>
+                          </div>
+                        )}
+
+                        {isEditing && (
+                          <div className="border-t border-slate-100 pt-5">
+                            <form onSubmit={handleUpdate} className="space-y-5">
+                              <div>
+                                <h3 className="flex items-center gap-2 font-serif text-lg font-bold text-emerald-900">
+                                  <Edit3 className="h-5 w-5 text-emerald-700" />
+                                  Modificar cita
+                                </h3>
+                                <p className="mt-1 text-sm text-slate-500">
+                                  Actualice los datos de su cita y guarde los
+                                  cambios.
+                                </p>
+                              </div>
+                              <CdhfFields
+                                idPrefix={`manage-${appointment.id}`}
+                                form={manageForm}
+                                errors={manageErrors}
+                                disabled={updateLoading}
+                                onChange={setManageField}
+                              />
+                              <ErrorMessage message={updateError} />
+                              <div className="flex flex-wrap gap-2">
+                                <Button
+                                  type="submit"
+                                  className="gap-2 bg-emerald-700 hover:bg-emerald-800"
+                                  disabled={updateLoading}
+                                >
+                                  {updateLoading ? (
+                                    <>
+                                      <Loader2 className="h-4 w-4 animate-spin" />
+                                      Guardando...
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Save className="h-4 w-4" />
+                                      Guardar cambios
+                                    </>
+                                  )}
+                                </Button>
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  onClick={stopEditing}
+                                  disabled={updateLoading}
+                                >
+                                  Cancelar edición
+                                </Button>
+                              </div>
+                            </form>
+                          </div>
+                        )}
+
+                        {isCancelling && (
+                          <div className="rounded-xl border border-rose-200 bg-rose-50/60 p-4">
+                            <form onSubmit={handleCancel} className="space-y-4">
+                              <div>
+                                <h3 className="flex items-center gap-2 font-serif text-lg font-bold text-rose-900">
+                                  <XCircle className="h-5 w-5 text-rose-700" />
+                                  Cancelar cita
+                                </h3>
+                                <p className="mt-1 text-sm text-rose-800/80">
+                                  Indique el motivo de cancelación para
+                                  confirmar.
+                                </p>
+                              </div>
+                              <div className="space-y-2">
+                                <Label
+                                  htmlFor={`cancel-reason-${appointment.id}`}
+                                >
+                                  Motivo de cancelación
+                                </Label>
+                                <Textarea
+                                  id={`cancel-reason-${appointment.id}`}
+                                  placeholder="Ej. No podré asistir ese día"
+                                  value={cancelReason}
+                                  onChange={(e) =>
+                                    setCancelReason(e.target.value)
+                                  }
+                                  rows={3}
+                                  disabled={cancelLoading}
+                                />
+                              </div>
+                              <ErrorMessage message={cancelError} />
+                              <div className="flex flex-wrap gap-2">
+                                <Button
+                                  type="submit"
+                                  className="gap-2 bg-rose-600 text-white hover:bg-rose-700"
+                                  disabled={cancelLoading}
+                                >
+                                  {cancelLoading ? (
+                                    <>
+                                      <Loader2 className="h-4 w-4 animate-spin" />
+                                      Cancelando...
+                                    </>
+                                  ) : (
+                                    <>
+                                      <XCircle className="h-4 w-4" />
+                                      Confirmar cancelación
+                                    </>
+                                  )}
+                                </Button>
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  onClick={stopCancelling}
+                                  disabled={cancelLoading}
+                                >
+                                  Volver
+                                </Button>
+                              </div>
+                            </form>
+                          </div>
+                        )}
                       </CardContent>
                     </Card>
-                  </>
-                )}
-              </>
-            )}
+                  );
+                })}
+              </div>
+            ) : null}
           </div>
 
           <div className="space-y-6">
             <Card className="rounded-2xl border-slate-200 bg-white shadow-sm">
               <CardHeader>
                 <CardTitle className="flex items-center gap-2 font-serif text-lg text-slate-800">
-                  <KeyRound className="h-5 w-5 text-emerald-700" />
-                  Sobre el código
+                  <Phone className="h-5 w-5 text-emerald-700" />
+                  Sobre la gestión por teléfono
                 </CardTitle>
               </CardHeader>
               <CardContent className="space-y-3 text-sm text-slate-600">
                 <p>
-                  El código se genera automáticamente al registrar una cita
-                  CdHF y no requiere iniciar sesión.
+                  Puede consultar sus citas CdHF con el mismo número de teléfono
+                  que ingresó al solicitarlas. No necesita recordar ningún
+                  código.
                 </p>
                 <p>
-                  Consérvelo: lo necesitará para consultar, modificar o
-                  cancelar su cita.
+                  Desde aquí puede modificar los datos de una cita activa o
+                  cancelarla indicando el motivo.
+                </p>
+                <p>
+                  Las citas canceladas se conservan con su motivo registrado.
                 </p>
               </CardContent>
             </Card>
