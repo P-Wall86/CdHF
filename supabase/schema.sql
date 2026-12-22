@@ -200,6 +200,147 @@ as $$
 $$;
 
 -- ============================================================================
+-- Public CdHF appointment RPCs (SECURITY DEFINER)
+-- Public users manage their own appointment through the management code
+-- without opening public SELECT/UPDATE policies on cdhf_appointments.
+-- ============================================================================
+
+create or replace function public.create_cdhf_appointment(
+  p_date date,
+  p_time time,
+  p_modality public.modality_type,
+  p_full_name text,
+  p_phone text,
+  p_has_lds_account boolean default false,
+  p_calling text default '',
+  p_people_count integer default 1
+)
+returns public.cdhf_appointments
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  created_row public.cdhf_appointments;
+begin
+  insert into public.cdhf_appointments (
+    date,
+    time,
+    modality,
+    full_name,
+    phone,
+    has_lds_account,
+    calling,
+    people_count,
+    status
+  )
+  values (
+    p_date,
+    p_time,
+    p_modality,
+    p_full_name,
+    p_phone,
+    coalesce(p_has_lds_account, false),
+    p_calling,
+    coalesce(p_people_count, 1),
+    'pending'
+  )
+  returning * into created_row;
+
+  return created_row;
+end;
+$$;
+
+create or replace function public.get_cdhf_appointment_by_code(
+  p_code text
+)
+returns public.cdhf_appointments
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select *
+  from public.cdhf_appointments
+  where management_code = upper(trim(p_code))
+  limit 1;
+$$;
+
+create or replace function public.update_cdhf_appointment_by_code(
+  p_code text,
+  p_date date default null,
+  p_time time default null,
+  p_modality public.modality_type default null,
+  p_full_name text default null,
+  p_phone text default null,
+  p_has_lds_account boolean default null,
+  p_calling text default null,
+  p_people_count integer default null
+)
+returns public.cdhf_appointments
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  updated_row public.cdhf_appointments;
+begin
+  update public.cdhf_appointments as appt
+  set
+    date = coalesce(p_date, appt.date),
+    time = coalesce(p_time, appt.time),
+    modality = coalesce(p_modality, appt.modality),
+    full_name = coalesce(p_full_name, appt.full_name),
+    phone = coalesce(p_phone, appt.phone),
+    has_lds_account = coalesce(p_has_lds_account, appt.has_lds_account),
+    calling = coalesce(p_calling, appt.calling),
+    people_count = coalesce(p_people_count, appt.people_count)
+  where appt.management_code = upper(trim(p_code))
+    and appt.status <> 'cancelled'
+  returning * into updated_row;
+
+  if not found then
+    return null;
+  end if;
+
+  return updated_row;
+end;
+$$;
+
+create or replace function public.cancel_cdhf_appointment_by_code(
+  p_code text,
+  p_reason text
+)
+returns public.cdhf_appointments
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  updated_row public.cdhf_appointments;
+begin
+  if p_reason is null or trim(p_reason) = '' then
+    raise exception 'Debe indicar el motivo de cancelación.'
+      using errcode = '22023';
+  end if;
+
+  update public.cdhf_appointments as appt
+  set
+    status = 'cancelled',
+    cancellation_reason = trim(p_reason)
+  where appt.management_code = upper(trim(p_code))
+    and appt.status <> 'cancelled'
+  returning * into updated_row;
+
+  if not found then
+    return null;
+  end if;
+
+  return updated_row;
+end;
+$$;
+
+-- ============================================================================
 -- Seed data: schedules according to AGENTS.md
 -- day_of_week: 0 = Sunday, 1 = Monday, ..., 6 = Saturday
 -- ============================================================================
@@ -366,3 +507,15 @@ grant all on public.profiles,
 grant execute on function public.generate_management_code() to anon, authenticated;
 grant execute on function public.is_admin() to authenticated;
 grant execute on function public.is_thf_leader() to authenticated;
+
+revoke all on function public.create_cdhf_appointment(date, time, public.modality_type, text, text, boolean, text, integer) from public;
+grant execute on function public.create_cdhf_appointment(date, time, public.modality_type, text, text, boolean, text, integer) to anon, authenticated;
+
+revoke all on function public.get_cdhf_appointment_by_code(text) from public;
+grant execute on function public.get_cdhf_appointment_by_code(text) to anon, authenticated;
+
+revoke all on function public.update_cdhf_appointment_by_code(text, date, time, public.modality_type, text, text, boolean, text, integer) from public;
+grant execute on function public.update_cdhf_appointment_by_code(text, date, time, public.modality_type, text, text, boolean, text, integer) to anon, authenticated;
+
+revoke all on function public.cancel_cdhf_appointment_by_code(text, text) from public;
+grant execute on function public.cancel_cdhf_appointment_by_code(text, text) to anon, authenticated;
