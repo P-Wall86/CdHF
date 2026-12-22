@@ -1,29 +1,102 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { CalendarCheck, ClipboardList, Sparkles } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import {
+  CalendarCheck,
+  ClipboardList,
+  Loader2,
+  LogOut,
+  MapPin,
+  Sparkles,
+} from "lucide-react";
 import RequestForm from "@/components/RequestForm";
 import AdminPanel from "@/components/AdminPanel";
 import AdminLogin from "@/components/AdminLogin";
-import { useAppointments } from "@/hooks/useAppointments";
-import { useAdminAuth } from "@/hooks/useAdminAuth";
+import { useAuth } from "@/hooks/useAuth";
+import { useScheduleData } from "@/hooks/useScheduleData";
+import { useCdhfAppointments } from "@/hooks/useCdhfAppointments";
+import { useItinerantAppointments } from "@/hooks/useItinerantAppointments";
 
 export default function App() {
   const {
-    appointments,
-    archive,
-    archiveMonths,
-    activeMonth,
-    setActiveMonth,
-    months,
-    addAppointment,
-    updateAppointment,
-    removeAppointment,
-    closeMonth,
-  } = useAppointments();
-  const { isAuthed, login, logout, changePassword } = useAdminAuth();
+    user,
+    profile,
+    role,
+    isAdmin,
+    isThfLeader,
+    loading: authLoading,
+    signIn,
+    signUp,
+    signOut,
+    updatePassword,
+  } = useAuth();
+
+  const {
+    templeTrips,
+    blockedDates,
+    scheduleConfigs,
+    error: scheduleError,
+  } = useScheduleData();
+
+  const {
+    appointments: cdhfAppointments,
+    activeMonth: cdhfActiveMonth,
+    setActiveMonth: setCdhfActiveMonth,
+    loading: cdhfLoading,
+    error: cdhfError,
+    refresh: refreshCdhfAppointments,
+    createAppointment: createCdhfAppointment,
+    lookupByManagementCode,
+    updateByManagementCode,
+    cancelByManagementCode,
+    updateAppointment: updateCdhfAppointment,
+    cancelAppointment: cancelCdhfAppointment,
+  } = useCdhfAppointments();
+
+  const {
+    appointments: itinerantAppointments,
+    setActiveMonth: setItinerantActiveMonth,
+    loading: itinerantLoading,
+    error: itinerantError,
+    createAppointment: createItinerantAppointment,
+    updateAppointment: updateItinerantAppointment,
+    cancelAppointment: cancelItinerantAppointment,
+  } = useItinerantAppointments();
+
   const [tab, setTab] = useState("solicitar");
 
-  const pending = appointments.filter((a) => a.status === "pendiente").length;
+  useEffect(() => {
+    if (isAdmin) {
+      void refreshCdhfAppointments();
+    }
+  }, [isAdmin, refreshCdhfAppointments]);
+
+  if (authLoading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-gradient-to-b from-emerald-50 via-slate-50 to-slate-100">
+        <div className="flex flex-col items-center gap-3 rounded-2xl border border-emerald-900/10 bg-white px-8 py-6 shadow-md">
+          <Loader2 className="h-8 w-8 animate-spin text-emerald-700" />
+          <p className="text-sm font-medium text-slate-600">
+            Cargando sesión...
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  const totalMonthlyAppointments =
+    cdhfAppointments.length + itinerantAppointments.length;
+  const pendingCount =
+    cdhfAppointments.filter((appointment) => appointment.status === "pending")
+      .length +
+    itinerantAppointments.filter(
+      (appointment) => appointment.status === "pending"
+    ).length;
+
+  const handleMonthChange = (month: string) => {
+    setCdhfActiveMonth(month);
+    setItinerantActiveMonth(month);
+  };
 
   return (
     <div className="min-h-screen bg-gradient-to-b from-emerald-50 via-slate-50 to-slate-100">
@@ -46,16 +119,38 @@ export default function App() {
             </div>
           </div>
           <div className="flex items-center gap-3 rounded-2xl bg-white/10 px-5 py-3 ring-1 ring-white/20">
-            <CalendarCheck className="h-5 w-5 text-amber-300" />
-            <div className="leading-tight">
-              <p className="text-2xl font-bold">{appointments.length}</p>
-              <p className="text-xs text-emerald-100/90">citas este mes</p>
-            </div>
+            {isAdmin ? (
+              <>
+                <CalendarCheck className="h-5 w-5 text-amber-300" />
+                <div className="leading-tight">
+                  <p className="text-2xl font-bold">
+                    {totalMonthlyAppointments}
+                  </p>
+                  <p className="text-xs text-emerald-100/90">citas este mes</p>
+                </div>
+              </>
+            ) : (
+              <>
+                <MapPin className="h-5 w-5 text-amber-300" />
+                <div className="leading-tight">
+                  <p className="text-2xl font-bold">{templeTrips.length}</p>
+                  <p className="text-xs text-emerald-100/90">
+                    viajes al templo
+                  </p>
+                </div>
+              </>
+            )}
           </div>
         </div>
       </header>
 
       <main className="mx-auto max-w-6xl px-6 py-8">
+        {(scheduleError || cdhfError || itinerantError) && (
+          <div className="mb-6 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+            {scheduleError ?? cdhfError ?? itinerantError}
+          </div>
+        )}
+
         <Tabs value={tab} onValueChange={setTab} className="w-full">
           <TabsList className="mb-6 h-12 rounded-xl bg-white p-1 shadow-sm ring-1 ring-slate-200">
             <TabsTrigger
@@ -71,35 +166,68 @@ export default function App() {
             >
               <ClipboardList className="h-4 w-4" />
               Administración
-              {isAuthed && pending > 0 && (
+              {isAdmin && pendingCount > 0 && (
                 <span className="ml-1 rounded-full bg-amber-400 px-2 py-0.5 text-xs font-bold text-emerald-950">
-                  {pending}
+                  {pendingCount}
                 </span>
               )}
             </TabsTrigger>
           </TabsList>
 
           <TabsContent value="solicitar">
-            <RequestForm onSubmit={addAppointment} />
+            <RequestForm
+              onCreateCdhf={createCdhfAppointment}
+              onLookupCdhf={lookupByManagementCode}
+              onUpdateCdhf={updateByManagementCode}
+              onCancelCdhf={cancelByManagementCode}
+              onCreateItinerant={createItinerantAppointment}
+              isThfLeader={isThfLeader}
+              isAdmin={isAdmin}
+            />
           </TabsContent>
 
           <TabsContent value="admin">
-            {isAuthed ? (
+            {isAdmin ? (
               <AdminPanel
-                appointments={appointments}
-                archive={archive}
-                archiveMonths={archiveMonths}
-                activeMonth={activeMonth}
-                setActiveMonth={setActiveMonth}
-                months={months}
-                onUpdate={updateAppointment}
-                onRemove={removeAppointment}
-                onCloseMonth={closeMonth}
-                onLogout={logout}
-                onChangePassword={changePassword}
+                cdhfAppointments={cdhfAppointments}
+                itinerantAppointments={itinerantAppointments}
+                activeMonth={cdhfActiveMonth}
+                setActiveMonth={handleMonthChange}
+                loading={cdhfLoading || itinerantLoading}
+                onUpdateCdhf={updateCdhfAppointment}
+                onCancelCdhf={cancelCdhfAppointment}
+                onUpdateItinerant={updateItinerantAppointment}
+                onCancelItinerant={cancelItinerantAppointment}
+                onLogout={async () => {
+                  await signOut();
+                }}
+                onChangePassword={updatePassword}
               />
+            ) : user ? (
+              <div className="mx-auto max-w-md rounded-2xl border border-emerald-900/10 bg-white p-8 text-center shadow-md">
+                <h2 className="font-serif text-xl font-bold text-emerald-900">
+                  Acceso restringido
+                </h2>
+                <p className="mt-2 text-sm text-slate-600">
+                  {profile?.full_name
+                    ? `La cuenta de ${profile.full_name} no tiene permisos de administración.`
+                    : "Su cuenta no tiene permisos de administración."}
+                </p>
+                <p className="mt-1 text-xs text-slate-400">
+                  Rol actual: {role}
+                  {isThfLeader ? " · Líder T&HF" : ""}
+                </p>
+                <Button
+                  variant="outline"
+                  className="mt-5 gap-2 border-rose-300 text-rose-700 hover:bg-rose-50"
+                  onClick={() => void signOut()}
+                >
+                  <LogOut className="h-4 w-4" />
+                  Cerrar sesión
+                </Button>
+              </div>
             ) : (
-              <AdminLogin onLogin={login} />
+              <AdminLogin onSignIn={signIn} onSignUp={signUp} />
             )}
           </TabsContent>
         </Tabs>
