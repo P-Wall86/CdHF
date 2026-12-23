@@ -240,7 +240,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       200
     );
   } catch (error) {
-    console.error("Error inesperado en admin-create-user:", error);
+    console.error("Error inesperado en quick-task:", error);
     return jsonResponse(
       { error: "Ocurrió un error inesperado. Intente nuevamente." },
       500

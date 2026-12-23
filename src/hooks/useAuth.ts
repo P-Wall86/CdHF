@@ -254,7 +254,7 @@ export function useAuth() {
       // profiles.role === "admin" before calling
       // supabase.auth.admin.createUser() with the service_role key.
       const { data, error } = await supabase.functions.invoke(
-        "admin-create-user",
+        "quick-task",
         {
           body: {
             email,
