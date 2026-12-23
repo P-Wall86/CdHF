@@ -9,7 +9,7 @@
 // 1. Verify the caller's Supabase access token.
 // 2. Confirm the caller's profiles.role is exactly "admin".
 // 3. Only then create the auth user with the service-role client and write
-//    the requested profile data.
+//    the admin profile data.
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const corsHeaders = {
@@ -138,7 +138,6 @@ Deno.serve(async (req: Request): Promise<Response> => {
       typeof body.unit === "string" && body.unit.trim()
         ? body.unit.trim()
         : null;
-    const role = body.role;
 
     if (!email || !password || !fullName) {
       return jsonResponse(
@@ -156,10 +155,6 @@ Deno.serve(async (req: Request): Promise<Response> => {
         { error: "La contraseña debe tener al menos 6 caracteres." },
         400
       );
-    }
-
-    if (role !== "admin" && role !== "thf_leader") {
-      return jsonResponse({ error: "Seleccione un rol válido." }, 400);
     }
 
     const { data: created, error: createError } =
@@ -202,14 +197,15 @@ Deno.serve(async (req: Request): Promise<Response> => {
     }
 
     // The on_auth_user_created trigger creates a profile with the default
-    // role. Upsert the complete profile so the admin-selected role is applied.
+    // role. Upsert the complete profile and always force the admin role so a
+    // role supplied in the request body can never escalate or change it.
     const { error: upsertError } = await adminClient.from("profiles").upsert(
       {
         id: created.user.id,
         email,
         full_name: fullName,
         unit,
-        role,
+        role: "admin",
       },
       { onConflict: "id" }
     );
@@ -234,7 +230,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
           email,
           full_name: fullName,
           unit,
-          role,
+          role: "admin",
         },
       },
       200

@@ -11,13 +11,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
   AlertCircle,
   CheckCircle2,
   Loader2,
@@ -27,18 +20,12 @@ import type {
   AuthActionResult,
   CreateManagedUserInput,
 } from "@/hooks/useAuth";
-import type { ProfileRole } from "@/types/database";
 
 interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onCreateUser: (input: CreateManagedUserInput) => Promise<AuthActionResult>;
 }
-
-const roleLabels: Record<ProfileRole, string> = {
-  admin: "Administración",
-  thf_leader: "Líder T&HF",
-};
 
 export default function CreateUserDialog({
   open,
@@ -49,7 +36,6 @@ export default function CreateUserDialog({
   const [password, setPassword] = useState("");
   const [fullName, setFullName] = useState("");
   const [unit, setUnit] = useState("");
-  const [role, setRole] = useState<ProfileRole>("thf_leader");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -59,7 +45,6 @@ export default function CreateUserDialog({
     setPassword("");
     setFullName("");
     setUnit("");
-    setRole("thf_leader");
   };
 
   const handleOpenChange = (nextOpen: boolean) => {
@@ -89,11 +74,6 @@ export default function CreateUserDialog({
       setSuccess(null);
       return;
     }
-    if (role !== "admin" && role !== "thf_leader") {
-      setError("Seleccione un rol válido.");
-      setSuccess(null);
-      return;
-    }
 
     setLoading(true);
     setError(null);
@@ -105,7 +85,6 @@ export default function CreateUserDialog({
         password,
         fullName: normalizedName,
         unit: normalizedUnit,
-        role,
       });
 
       if (result.error) {
@@ -130,8 +109,8 @@ export default function CreateUserDialog({
             Crear usuario
           </DialogTitle>
           <DialogDescription>
-            Cree una cuenta para un líder T&HF o para administración. La cuenta
-            podrá iniciar sesión con el correo y la contraseña indicados.
+            Cree una cuenta de administración. La cuenta podrá iniciar sesión
+            con el correo y la contraseña indicados.
           </DialogDescription>
         </DialogHeader>
 
@@ -189,26 +168,6 @@ export default function CreateUserDialog({
               onChange={(e) => setUnit(e.target.value)}
               disabled={loading}
             />
-          </div>
-
-          <div className="space-y-2">
-            <Label htmlFor="create-user-role">Rol</Label>
-            <Select
-              value={role}
-              onValueChange={(value) => setRole(value as ProfileRole)}
-              disabled={loading}
-            >
-              <SelectTrigger id="create-user-role">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {(Object.keys(roleLabels) as ProfileRole[]).map((value) => (
-                  <SelectItem key={value} value={value}>
-                    {roleLabels[value]}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
           </div>
 
           {error && (

@@ -14,7 +14,6 @@ export interface CreateManagedUserInput {
   password: string;
   fullName: string;
   unit: string;
-  role: ProfileRole;
 }
 
 function translateAuthError(error: unknown, fallback: string): string {
@@ -241,14 +240,6 @@ export function useAuth() {
           message: null,
         };
       }
-      if (input.role !== "admin" && input.role !== "thf_leader") {
-        return {
-          ok: false,
-          error: "Seleccione un rol válido.",
-          message: null,
-        };
-      }
-
       // Admin-only user creation goes through an Edge Function.
       // The Edge Function must verify the caller's JWT and confirm
       // profiles.role === "admin" before calling
@@ -261,7 +252,6 @@ export function useAuth() {
             password: input.password,
             full_name: fullName,
             unit: unit || null,
-            role: input.role,
           },
         }
       );
