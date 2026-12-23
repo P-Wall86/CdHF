@@ -41,9 +41,8 @@ function AgendaApp() {
     isThfLeader,
     loading: authLoading,
     signIn,
-    signUp,
     signOut,
-    updatePassword,
+    createManagedUser,
   } = useAuth();
 
   const {
@@ -216,7 +215,8 @@ function AgendaApp() {
                 onLogout={async () => {
                   await signOut();
                 }}
-                onChangePassword={updatePassword}
+                isAdmin={isAdmin}
+                onCreateUser={createManagedUser}
               />
             ) : user ? (
               <div className="mx-auto max-w-md rounded-2xl border border-emerald-900/10 bg-white p-8 text-center shadow-md">
@@ -242,7 +242,7 @@ function AgendaApp() {
                 </Button>
               </div>
             ) : (
-              <AdminLogin onSignIn={signIn} onSignUp={signUp} />
+              <AdminLogin onSignIn={signIn} />
             )}
           </TabsContent>
         </Tabs>

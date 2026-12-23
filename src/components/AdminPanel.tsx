@@ -35,10 +35,10 @@ import {
   ClipboardList,
   Edit3,
   Inbox,
-  KeyRound,
   Loader2,
   LogOut,
   Search,
+  UserPlus,
   XCircle,
 } from "lucide-react";
 import type {
@@ -55,6 +55,11 @@ import type {
   ItinerantAppointmentUpdate,
   ItinerantAppointmentsResult,
 } from "@/hooks/useItinerantAppointments";
+import type {
+  AuthActionResult,
+  CreateManagedUserInput,
+} from "@/hooks/useAuth";
+import CreateUserDialog from "@/components/CreateUserDialog";
 import { currentMonthKey, monthLabel } from "@/utils/dates";
 
 interface Props {
@@ -80,7 +85,8 @@ interface Props {
     reason: string
   ) => Promise<ItinerantAppointmentsResult<ItinerantAppointment>>;
   onLogout: () => Promise<void> | void;
-  onChangePassword: (newPassword: string) => Promise<{ error: string | null }>;
+  isAdmin: boolean;
+  onCreateUser: (input: CreateManagedUserInput) => Promise<AuthActionResult>;
 }
 
 type PanelTab = "cdhf" | "itinerant";
@@ -208,7 +214,8 @@ export default function AdminPanel({
   onUpdateItinerant,
   onCancelItinerant,
   onLogout,
-  onChangePassword,
+  isAdmin,
+  onCreateUser,
 }: Props) {
   const [activeTab, setActiveTab] = useState<PanelTab>("cdhf");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
@@ -231,12 +238,7 @@ export default function AdminPanel({
   const [cancelLoading, setCancelLoading] = useState(false);
   const [cancelError, setCancelError] = useState<string | null>(null);
 
-  const [passwordOpen, setPasswordOpen] = useState(false);
-  const [newPassword, setNewPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
-  const [passwordLoading, setPasswordLoading] = useState(false);
-  const [passwordError, setPasswordError] = useState<string | null>(null);
-  const [passwordSuccess, setPasswordSuccess] = useState<string | null>(null);
+  const [createUserOpen, setCreateUserOpen] = useState(false);
   const [logoutLoading, setLogoutLoading] = useState(false);
 
   const months = useMemo(() => {
@@ -519,56 +521,6 @@ export default function AdminPanel({
     }
   };
 
-  const openPasswordDialog = () => {
-    setNewPassword("");
-    setConfirmPassword("");
-    setPasswordError(null);
-    setPasswordSuccess(null);
-    setPasswordOpen(true);
-  };
-
-  const handlePasswordOpenChange = (open: boolean) => {
-    if (passwordLoading) return;
-    setPasswordOpen(open);
-    if (!open) {
-      setNewPassword("");
-      setConfirmPassword("");
-      setPasswordError(null);
-      setPasswordSuccess(null);
-    }
-  };
-
-  const handlePasswordSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (newPassword.length < 6) {
-      setPasswordError("La nueva contraseña debe tener al menos 6 caracteres.");
-      return;
-    }
-    if (newPassword !== confirmPassword) {
-      setPasswordError("Las contraseñas no coinciden.");
-      return;
-    }
-
-    setPasswordLoading(true);
-    setPasswordError(null);
-    setPasswordSuccess(null);
-
-    try {
-      const result = await onChangePassword(newPassword);
-      if (result.error) {
-        setPasswordError(result.error);
-      } else {
-        setPasswordSuccess("Contraseña actualizada correctamente.");
-        setNewPassword("");
-        setConfirmPassword("");
-      }
-    } catch {
-      setPasswordError("Ocurrió un error inesperado. Intente nuevamente.");
-    } finally {
-      setPasswordLoading(false);
-    }
-  };
-
   const handleLogout = async () => {
     setLogoutLoading(true);
     setFeedbackError(null);
@@ -755,15 +707,17 @@ export default function AdminPanel({
           <strong className="text-emerald-800">Administración</strong>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            className="gap-1 border-slate-300"
-            onClick={openPasswordDialog}
-          >
-            <KeyRound className="h-4 w-4" />
-            Cambiar contraseña
-          </Button>
+          {isAdmin && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="gap-1 border-emerald-300 text-emerald-800 hover:bg-emerald-50"
+              onClick={() => setCreateUserOpen(true)}
+            >
+              <UserPlus className="h-4 w-4" />
+              Crear usuario
+            </Button>
+          )}
           <Button
             variant="outline"
             size="sm"
@@ -1270,70 +1224,13 @@ export default function AdminPanel({
         </DialogContent>
       </Dialog>
 
-      <Dialog open={passwordOpen} onOpenChange={handlePasswordOpenChange}>
-        <DialogContent className="rounded-2xl">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 font-serif text-emerald-900">
-              <KeyRound className="h-5 w-5 text-emerald-700" />
-              Cambiar contraseña
-            </DialogTitle>
-            <DialogDescription>
-              Ingrese su nueva contraseña. Debe tener al menos 6 caracteres.
-            </DialogDescription>
-          </DialogHeader>
-
-          <form onSubmit={handlePasswordSubmit} className="space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="new-password">Nueva contraseña</Label>
-              <Input
-                id="new-password"
-                type="password"
-                autoComplete="new-password"
-                value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-                disabled={passwordLoading}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="confirm-password">Confirmar contraseña</Label>
-              <Input
-                id="confirm-password"
-                type="password"
-                autoComplete="new-password"
-                value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
-                disabled={passwordLoading}
-              />
-            </div>
-
-            <ErrorBanner message={passwordError} />
-            <SuccessBanner message={passwordSuccess} />
-
-            <DialogFooter>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => handlePasswordOpenChange(false)}
-                disabled={passwordLoading}
-              >
-                Cerrar
-              </Button>
-              <Button
-                type="submit"
-                className="gap-2 bg-emerald-700 hover:bg-emerald-800"
-                disabled={passwordLoading}
-              >
-                {passwordLoading ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <KeyRound className="h-4 w-4" />
-                )}
-                Guardar contraseña
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
+      {isAdmin && (
+        <CreateUserDialog
+          open={createUserOpen}
+          onOpenChange={setCreateUserOpen}
+          onCreateUser={onCreateUser}
+        />
+      )}
     </div>
   );
 }

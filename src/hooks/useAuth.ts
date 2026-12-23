@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+﻿import { useCallback, useEffect, useMemo, useState } from "react";
 import type { User } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase";
 import type { Profile, ProfileRole } from "@/types/database";
@@ -7,6 +7,14 @@ export interface AuthActionResult {
   ok: boolean;
   error: string | null;
   message: string | null;
+}
+
+export interface CreateManagedUserInput {
+  email: string;
+  password: string;
+  fullName: string;
+  unit: string;
+  role: ProfileRole;
 }
 
 function translateAuthError(error: unknown, fallback: string): string {
@@ -30,18 +38,6 @@ function translateAuthError(error: unknown, fallback: string): string {
   }
   if (message.includes("email not confirmed")) {
     return "Debe confirmar su correo electrónico antes de iniciar sesión.";
-  }
-  if (
-    message.includes("already registered") ||
-    message.includes("already been registered")
-  ) {
-    return "Ya existe una cuenta con este correo electrónico.";
-  }
-  if (message.includes("password should be at least")) {
-    return "La contraseña debe tener al menos 6 caracteres.";
-  }
-  if (message.includes("new password should be different")) {
-    return "La nueva contraseña debe ser diferente a la actual.";
   }
   if (message.includes("invalid email")) {
     return "El correo electrónico no es válido.";
@@ -199,59 +195,6 @@ export function useAuth() {
     []
   );
 
-  const signUp = useCallback(
-    async (
-      email: string,
-      password: string,
-      fullName: string,
-      unit: string
-    ): Promise<AuthActionResult> => {
-      const normalizedEmail = email.trim();
-      if (!normalizedEmail || !password) {
-        return {
-          ok: false,
-          error: "Ingrese su correo electrónico y contraseña.",
-          message: null,
-        };
-      }
-      if (password.length < 6) {
-        return {
-          ok: false,
-          error: "La contraseña debe tener al menos 6 caracteres.",
-          message: null,
-        };
-      }
-
-      const { data, error } = await supabase.auth.signUp({
-        email: normalizedEmail,
-        password,
-        options: {
-          data: {
-            full_name: fullName.trim() || null,
-            unit: unit.trim() || null,
-          },
-        },
-      });
-
-      if (error) {
-        return {
-          ok: false,
-          error: translateAuthError(error, "No se pudo crear la cuenta."),
-          message: null,
-        };
-      }
-
-      return {
-        ok: true,
-        error: null,
-        message: data.session
-          ? "Cuenta creada correctamente."
-          : "Cuenta creada. Revise su correo electrónico para confirmar el registro.",
-      };
-    },
-    []
-  );
-
   const signOut = useCallback(async (): Promise<AuthActionResult> => {
     const { error } = await supabase.auth.signOut();
 
@@ -270,38 +213,100 @@ export function useAuth() {
     };
   }, []);
 
-  const updatePassword = useCallback(
-    async (newPassword: string): Promise<AuthActionResult> => {
-      if (newPassword.length < 6) {
+  const createManagedUser = useCallback(
+    async (input: CreateManagedUserInput): Promise<AuthActionResult> => {
+      if (!isAdmin) {
         return {
           ok: false,
-          error: "La nueva contraseña debe tener al menos 6 caracteres.",
+          error: "Solo la administración puede crear usuarios.",
           message: null,
         };
       }
 
-      const { error } = await supabase.auth.updateUser({
-        password: newPassword,
-      });
+      const email = input.email.trim();
+      const fullName = input.fullName.trim();
+      const unit = input.unit.trim();
 
-      if (error) {
+      if (!email || !input.password || !fullName) {
         return {
           ok: false,
-          error: translateAuthError(
-            error,
-            "No se pudo actualizar la contraseña."
-          ),
+          error: "Complete el correo, la contraseña y el nombre completo.",
           message: null,
         };
+      }
+      if (input.password.length < 6) {
+        return {
+          ok: false,
+          error: "La contraseña debe tener al menos 6 caracteres.",
+          message: null,
+        };
+      }
+      if (input.role !== "admin" && input.role !== "thf_leader") {
+        return {
+          ok: false,
+          error: "Seleccione un rol válido.",
+          message: null,
+        };
+      }
+
+      // Admin-only user creation goes through an Edge Function.
+      // The Edge Function must verify the caller's JWT and confirm
+      // profiles.role === "admin" before calling
+      // supabase.auth.admin.createUser() with the service_role key.
+      const { data, error } = await supabase.functions.invoke(
+        "admin-create-user",
+        {
+          body: {
+            email,
+            password: input.password,
+            full_name: fullName,
+            unit: unit || null,
+            role: input.role,
+          },
+        }
+      );
+
+      if (error) {
+        // supabase-js wraps non-2xx function responses as FunctionsHttpError;
+        // try to surface the server-provided message when available.
+        let serverMessage: string | null = null;
+        try {
+          const context = (error as { context?: Response }).context;
+          if (context && typeof context.json === "function") {
+            const payload = (await context.clone().json()) as {
+              error?: unknown;
+            };
+            if (typeof payload?.error === "string" && payload.error.trim()) {
+              serverMessage = payload.error;
+            }
+          }
+        } catch {
+          // ignore parse errors and fall back to generic translation
+        }
+        return {
+          ok: false,
+          error:
+            serverMessage ??
+            translateAuthError(error, "No se pudo crear el usuario."),
+          message: null,
+        };
+      }
+
+      const serverError =
+        data && typeof data === "object" && "error" in data
+          ? (data as { error?: unknown }).error
+          : null;
+      if (typeof serverError === "string" && serverError.trim()) {
+        return { ok: false, error: serverError, message: null };
       }
 
       return {
         ok: true,
         error: null,
-        message: "Contraseña actualizada correctamente.",
+        message: "Usuario creado correctamente.",
       };
     },
-    []
+    [isAdmin]
   );
 
   return useMemo(
@@ -313,9 +318,8 @@ export function useAuth() {
       isThfLeader,
       loading,
       signIn,
-      signUp,
       signOut,
-      updatePassword,
+      createManagedUser,
     }),
     [
       user,
@@ -325,9 +329,8 @@ export function useAuth() {
       isThfLeader,
       loading,
       signIn,
-      signUp,
       signOut,
-      updatePassword,
+      createManagedUser,
     ]
   );
 }

@@ -1270,7 +1270,8 @@ export default function RequestForm({
                     Para solicitar un turno itinerante debe iniciar sesión con
                     una cuenta de líder T&HF. Diríjase a la pestaña{" "}
                     <strong className="text-emerald-800">«Administración»</strong>{" "}
-                    para iniciar sesión o crear su cuenta.
+                    para iniciar sesión. Si aún no tiene cuenta, solicítela a
+                    la administración del Centro de Historia Familiar.
                   </p>
                 </CardContent>
               </Card>
