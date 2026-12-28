@@ -63,7 +63,12 @@ import type {
 import CreateUserDialog from "@/components/CreateUserDialog";
 import AuditHistory from "@/components/AuditHistory";
 import { useAuditLogs } from "@/hooks/useAuditLogs";
-import { currentMonthKey, formatDateDMY, monthLabel } from "@/utils/dates";
+import {
+  currentMonthKey,
+  formatDateDMY,
+  monthKeyFromDate,
+  monthLabel,
+} from "@/utils/dates";
 
 interface Props {
   cdhfAppointments: CdhfAppointment[];
@@ -264,17 +269,25 @@ export default function AdminPanel({
     return Array.from(options).sort();
   }, [activeMonth]);
 
+  const monthItinerant = useMemo(
+    () =>
+      itinerantAppointments.filter(
+        (appointment) => monthKeyFromDate(appointment.date) === activeMonth
+      ),
+    [itinerantAppointments, activeMonth]
+  );
+
   const counts = useMemo(() => {
     let pending = 0;
     let confirmed = 0;
     let cancelled = 0;
-    [...cdhfAppointments, ...itinerantAppointments].forEach((appointment) => {
+    [...cdhfAppointments, ...monthItinerant].forEach((appointment) => {
       if (appointment.status === "pending") pending += 1;
       else if (appointment.status === "confirmed") confirmed += 1;
       else if (appointment.status === "cancelled") cancelled += 1;
     });
     return { pending, confirmed, cancelled };
-  }, [cdhfAppointments, itinerantAppointments]);
+  }, [cdhfAppointments, monthItinerant]);
 
   const filteredCdhf = useMemo(() => {
     const normalizedQuery = query.trim().toLowerCase();
@@ -304,7 +317,7 @@ export default function AdminPanel({
 
   const filteredItinerant = useMemo(() => {
     const normalizedQuery = query.trim().toLowerCase();
-    return itinerantAppointments
+    return monthItinerant
       .filter(
         (appointment) =>
           statusFilter === "all" || appointment.status === statusFilter
@@ -326,7 +339,7 @@ export default function AdminPanel({
       .sort((a, b) =>
         `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`)
       );
-  }, [itinerantAppointments, statusFilter, query]);
+  }, [monthItinerant, statusFilter, query]);
 
   const handleConfirm = async (kind: AppointmentKind, id: string) => {
     setConfirmingId(id);

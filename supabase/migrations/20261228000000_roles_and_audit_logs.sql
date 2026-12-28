@@ -21,7 +21,7 @@ as $$
     select 1
     from public.profiles
     where id = auth.uid()
-      and role::text in ('thf_leader', 'consultant')
+      and role::text in ('admin', 'thf_leader', 'consultant')
   );
 $$;
 
@@ -282,6 +282,8 @@ create trigger audit_temple_trips
 
 drop policy if exists "THF leaders can create own itinerant appointments"
   on public.itinerant_appointments;
+drop policy if exists "Authorized roles can create own itinerant appointments"
+  on public.itinerant_appointments;
 create policy "Authorized roles can create own itinerant appointments"
   on public.itinerant_appointments
   for insert
@@ -293,6 +295,8 @@ create policy "Authorized roles can create own itinerant appointments"
   );
 
 drop policy if exists "THF leaders can read own itinerant appointments"
+  on public.itinerant_appointments;
+drop policy if exists "Authorized roles can read own itinerant appointments"
   on public.itinerant_appointments;
 create policy "Authorized roles can read own itinerant appointments"
   on public.itinerant_appointments

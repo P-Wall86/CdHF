@@ -1,16 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { SupabaseClient, User } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase";
-import {
-  currentMonthKey,
-  formatDateDMY,
-  monthKeyFromDate,
-} from "@/utils/dates";
-import type {
-  Database,
-  ItinerantAppointment,
-  ProfileRole,
-} from "@/types/database";
+import { formatDateDMY } from "@/utils/dates";
+import type { Database, ItinerantAppointment } from "@/types/database";
 
 type Tables = Database["public"]["Tables"];
 type ItinerantTable = Tables["itinerant_appointments"];
@@ -124,20 +116,6 @@ function translateError(error: unknown, fallback: string): string {
   return fallback;
 }
 
-function isValidMonthKey(monthKey: string): boolean {
-  return /^\d{4}-(0[1-9]|1[0-2])$/.test(monthKey);
-}
-
-function getMonthRange(monthKey: string): { start: string; end: string } {
-  const [yearPart, monthPart] = monthKey.split("-");
-  const year = Number(yearPart);
-  const month = Number(monthPart);
-  const start = `${monthKey}-01`;
-  const nextMonth = new Date(Date.UTC(year, month, 1));
-  const end = nextMonth.toISOString().slice(0, 10);
-  return { start, end };
-}
-
 function sortAppointments(
   appointments: ItinerantAppointment[]
 ): ItinerantAppointment[] {
@@ -151,21 +129,18 @@ function sortAppointments(
 
 export interface ItinerantAuthState {
   user: User | null;
-  role: ProfileRole | null;
+  isAdmin: boolean;
   canRequestItinerant: boolean;
   authLoading: boolean;
 }
 
 export function useItinerantAppointments({
   user,
-  role,
+  isAdmin,
   canRequestItinerant,
   authLoading,
 }: ItinerantAuthState) {
   const [appointments, setAppointments] = useState<ItinerantAppointment[]>([]);
-  const [activeMonth, setActiveMonthState] = useState<string>(() =>
-    currentMonthKey()
-  );
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const mountedRef = useRef(true);
@@ -178,13 +153,10 @@ export function useItinerantAppointments({
     };
   }, []);
 
-  const setActiveMonth = useCallback((month: string) => {
-    setActiveMonthState(month);
-  }, []);
-
-  // For consultant / thf_leader roles: fetch every row RLS allows them to see
-  // (unit appointments, all statuses including confirmed). No user_id or
-  // status filtering happens on the client.
+  // Fetch every row RLS allows the signed-in role to see:
+  // - admin: all rows (itinerant_appointments admin policy).
+  // - consultant / thf_leader: own rows plus rows of their unit (RLS policy).
+  // No user_id, status or month filtering happens on the client.
   const fetchVisibleAppointments = useCallback(async (): Promise<
     ItinerantAppointmentsResult<ItinerantAppointment[]>
   > => {
@@ -232,76 +204,8 @@ export function useItinerantAppointments({
     }
   }, []);
 
-  const fetchAdminMonth = useCallback(
-    async (
-      month: string
-    ): Promise<ItinerantAppointmentsResult<ItinerantAppointment[]>> => {
-      if (!isValidMonthKey(month)) {
-        const message = "El mes indicado no es válido.";
-        setError(message);
-        setLoading(false);
-        return { data: null, error: message };
-      }
-
-      const requestId = ++requestIdRef.current;
-      setLoading(true);
-      setError(null);
-
-      const { start, end } = getMonthRange(month);
-
-      try {
-        const { data, error: queryError } = await db
-          .from("itinerant_appointments")
-          .select("*")
-          .gte("date", start)
-          .lt("date", end)
-          .order("date", { ascending: true })
-          .order("time", { ascending: true });
-
-        if (!mountedRef.current || requestId !== requestIdRef.current) {
-          return { data: null, error: "La operación fue cancelada." };
-        }
-
-        if (queryError) {
-          const message = translateError(
-            queryError,
-            "No se pudieron cargar los turnos itinerantes del mes."
-          );
-          setError(message);
-          setLoading(false);
-          return { data: null, error: message };
-        }
-
-        const rows = sortAppointments(
-          (data ?? []).filter((row) => monthKeyFromDate(row.date) === month)
-        );
-        setAppointments(rows);
-        setError(null);
-        setLoading(false);
-        return { data: rows, error: null };
-      } catch (unexpectedError) {
-        if (!mountedRef.current || requestId !== requestIdRef.current) {
-          return { data: null, error: "La operación fue cancelada." };
-        }
-        const message = translateError(
-          unexpectedError,
-          "No se pudieron cargar los turnos itinerantes del mes."
-        );
-        setError(message);
-        setLoading(false);
-        return { data: null, error: message };
-      }
-    },
-    []
-  );
-
   useEffect(() => {
     if (authLoading) return;
-
-    if (role === "admin") {
-      void fetchAdminMonth(activeMonth);
-      return;
-    }
 
     if (canRequestItinerant) {
       void fetchVisibleAppointments();
@@ -312,63 +216,52 @@ export function useItinerantAppointments({
     setAppointments([]);
     setError(null);
     setLoading(false);
-  }, [
-    authLoading,
-    role,
-    canRequestItinerant,
-    user?.id,
-    activeMonth,
-    fetchAdminMonth,
-    fetchVisibleAppointments,
-  ]);
+  }, [authLoading, canRequestItinerant, user?.id, fetchVisibleAppointments]);
 
   const refresh = useCallback(async (): Promise<
     ItinerantAppointmentsResult<ItinerantAppointment[]>
   > => {
-    if (role === "admin") {
-      return fetchAdminMonth(activeMonth);
-    }
     if (canRequestItinerant) {
       return fetchVisibleAppointments();
     }
     return { data: [], error: null };
-  }, [
-    role,
-    canRequestItinerant,
-    activeMonth,
-    fetchAdminMonth,
-    fetchVisibleAppointments,
-  ]);
+  }, [canRequestItinerant, fetchVisibleAppointments]);
 
-  const syncAppointment = useCallback(
-    (row: ItinerantAppointment) => {
-      setAppointments((prev) => {
-        const exists = prev.some((item) => item.id === row.id);
-        if (!exists) return prev;
-
-        if (
-          role === "admin" &&
-          monthKeyFromDate(row.date) !== activeMonth
-        ) {
-          return prev.filter((item) => item.id !== row.id);
-        }
-
-        return sortAppointments(
-          prev.map((item) => (item.id === row.id ? row : item))
-        );
-      });
-    },
-    [role, activeMonth]
-  );
+  const syncAppointment = useCallback((row: ItinerantAppointment) => {
+    setAppointments((prev) => {
+      const exists = prev.some((item) => item.id === row.id);
+      const next = exists
+        ? prev.map((item) => (item.id === row.id ? row : item))
+        : [...prev, row];
+      return sortAppointments(next);
+    });
+  }, []);
 
   // Active (non-cancelled) dates across all units, exposed via a SECURITY
-  // DEFINER RPC that only returns dates (no personal data). Falls back to a
-  // direct query if the migration has not been applied yet.
+  // DEFINER RPC that only returns dates (no personal data). Never falls back
+  // to unit-limited direct queries for non-admin roles, which would hide other
+  // units' occupied dates and give false "Disponible" results.
   const fetchTakenItinerantDates = useCallback(
     async (
       fromDate?: string,
       toDate?: string
     ): Promise<ItinerantTakenDatesResult> => {
+      const parseDates = (raw: unknown[]): string[] => {
+        const dates = raw
+          .map((item) => {
+            if (typeof item === "string") return item.slice(0, 10);
+            if (item && typeof item === "object") {
+              const values = Object.values(item as Record<string, unknown>);
+              if (values.length === 1 && typeof values[0] === "string") {
+                return values[0].slice(0, 10);
+              }
+            }
+            return "";
+          })
+          .filter((value) => /^\d{4}-\d{2}-\d{2}$/.test(value));
+        return Array.from(new Set(dates));
+      };
+
       try {
         const { data, error: rpcError } = await db.rpc(
           "get_taken_itinerant_dates",
@@ -379,57 +272,76 @@ export function useItinerantAppointments({
         );
 
         if (!rpcError) {
-          const rawItems: unknown[] = Array.isArray(data) ? data : [];
-          const dates = rawItems
-            .map((item) =>
-              typeof item === "string" ? item.slice(0, 10) : ""
-            )
-            .filter((value) => /^\d{4}-\d{2}-\d{2}$/.test(value));
-          return { data: Array.from(new Set(dates)), error: null };
+          return { data: parseDates(Array.isArray(data) ? data : []), error: null };
         }
 
-        const rpcMessage = String(rpcError.message ?? "").toLowerCase();
+        const rpcMessage = String(rpcError.message ?? "");
+        const lowerRpcMessage = rpcMessage.toLowerCase();
         const isMissingFunction =
           rpcError.code === "PGRST202" ||
-          rpcMessage.includes("could not find the function") ||
-          rpcMessage.includes("does not exist");
-        if (!isMissingFunction) {
+          lowerRpcMessage.includes("could not find the function") ||
+          (rpcError.code !== "22P02" &&
+            lowerRpcMessage.includes("does not exist"));
+
+        if (isMissingFunction) {
+          if (!isAdmin) {
+            return {
+              data: null,
+              error:
+                "La función de disponibilidad de fechas (get_taken_itinerant_dates) no está actualizada en la base de datos. Contacte a administración.",
+            };
+          }
+          // Admin-only fallback: admin RLS sees every row, so this direct
+          // query is complete (unlike unit-scoped non-admin queries).
+          let query = db
+            .from("itinerant_appointments")
+            .select("date")
+            .neq("status", "cancelled");
+          if (fromDate) query = query.gte("date", fromDate);
+          if (toDate) query = query.lte("date", toDate);
+
+          const { data: fallbackData, error: queryError } = await query;
+          if (!queryError && fallbackData) {
+            return {
+              data: Array.from(
+                new Set(fallbackData.map((row) => String(row.date).slice(0, 10)))
+              ),
+              error: null,
+            };
+          }
           return {
             data: null,
-            error: "No se pudieron verificar las fechas disponibles.",
+            error:
+              "La función de disponibilidad de fechas no está actualizada y no se pudo consultar directamente.",
           };
         }
-      } catch {
-        // Network/unexpected RPC failure: try the direct table query below.
-      }
 
-      try {
-        let query = db
-          .from("itinerant_appointments")
-          .select("date")
-          .neq("status", "cancelled");
-        if (fromDate) query = query.gte("date", fromDate);
-        if (toDate) query = query.lte("date", toDate);
-
-        const { data, error: queryError } = await query;
-        if (queryError) {
+        if (
+          rpcError.code === "22P02" ||
+          lowerRpcMessage.includes("invalid input value for enum")
+        ) {
           return {
             data: null,
-            error: "No se pudieron verificar las fechas disponibles.",
+            error:
+              "La función de disponibilidad tiene una definición antigua en la base de datos. Ejecute la migración SQL actualizada.",
           };
         }
-        const dates = (data ?? [])
-          .map((row) => String(row.date).slice(0, 10))
-          .filter(Boolean);
-        return { data: Array.from(new Set(dates)), error: null };
+
+        return {
+          data: null,
+          error: `No se pudieron verificar las fechas ocupadas: ${
+            translateError(rpcError, rpcMessage || "error de base de datos")
+          }`,
+        };
       } catch {
         return {
           data: null,
-          error: "No se pudieron verificar las fechas disponibles.",
+          error:
+            "No se pudo conectar con el servidor para verificar las fechas ocupadas. Verifique su conexión.",
         };
       }
     },
-    []
+    [isAdmin]
   );
 
   const createAppointment = useCallback(
@@ -444,7 +356,7 @@ export function useItinerantAppointments({
         return {
           data: null,
           error:
-            "Solo los consultores y líderes T&HF pueden solicitar turnos itinerantes.",
+            "Solo la administración, consultores y líderes T&HF pueden solicitar turnos itinerantes.",
         };
       }
 
@@ -453,10 +365,15 @@ export function useItinerantAppointments({
         input.date,
         input.date
       );
-      if (
-        availability.data &&
-        availability.data.some((d) => d === input.date)
-      ) {
+      if (availability.error || !availability.data) {
+        return {
+          data: null,
+          error:
+            availability.error ??
+            "No se pudo verificar la disponibilidad de la fecha seleccionada. Intente nuevamente.",
+        };
+      }
+      if (availability.data.some((d) => d === input.date)) {
         return {
           data: null,
           error: `Ya existe un turno itinerante activo para la fecha ${formatDateDMY(input.date)}. Seleccione otro día.`,
@@ -490,22 +407,14 @@ export function useItinerantAppointments({
         };
       }
 
-      if (role !== "admin" || monthKeyFromDate(data.date) === activeMonth) {
-        setAppointments((prev) =>
-          sortAppointments([
-            ...prev.filter((item) => item.id !== data.id),
-            data,
-          ])
-        );
-      }
+      syncAppointment(data);
       return { data, error: null };
     },
     [
       canRequestItinerant,
       user?.id,
-      role,
-      activeMonth,
       fetchTakenItinerantDates,
+      syncAppointment,
     ]
   );
 
@@ -514,8 +423,11 @@ export function useItinerantAppointments({
       id: string,
       patch: ItinerantAppointmentUpdate
     ): Promise<ItinerantAppointmentsResult<ItinerantAppointment>> => {
-      if (role !== "admin") {
-        return { data: null, error: "No tiene permisos para realizar esta acción." };
+      if (!isAdmin) {
+        return {
+          data: null,
+          error: "Solo la administración puede modificar turnos itinerantes.",
+        };
       }
       if (!Object.values(patch).some((value) => value !== undefined)) {
         return { data: null, error: "No hay cambios para guardar." };
@@ -533,7 +445,9 @@ export function useItinerantAppointments({
               ...patch,
               cancellation_reason: patch.cancellation_reason?.trim() ?? null,
             }
-          : patch;
+          : patch.status
+            ? { ...patch, cancellation_reason: null }
+            : patch;
 
       const { data, error: updateError } = await db
         .from("itinerant_appointments")
@@ -568,7 +482,7 @@ export function useItinerantAppointments({
       syncAppointment(data);
       return { data, error: null };
     },
-    [role, syncAppointment]
+    [isAdmin, syncAppointment]
   );
 
   const cancelAppointment = useCallback(
@@ -576,8 +490,11 @@ export function useItinerantAppointments({
       id: string,
       reason: string
     ): Promise<ItinerantAppointmentsResult<ItinerantAppointment>> => {
-      if (role !== "admin") {
-        return { data: null, error: "No tiene permisos para realizar esta acción." };
+      if (!isAdmin) {
+        return {
+          data: null,
+          error: "Solo la administración puede cancelar turnos itinerantes.",
+        };
       }
 
       const trimmedReason = reason.trim();
@@ -615,13 +532,11 @@ export function useItinerantAppointments({
       syncAppointment(data);
       return { data, error: null };
     },
-    [role, syncAppointment]
+    [isAdmin, syncAppointment]
   );
 
   return {
     appointments,
-    activeMonth,
-    setActiveMonth,
     loading,
     error,
     refresh,

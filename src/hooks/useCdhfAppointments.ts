@@ -177,7 +177,9 @@ function sortAppointments(
   );
 }
 
-export function useCdhfAppointments() {
+export function useCdhfAppointments({
+  isAdmin = false,
+}: { isAdmin?: boolean } = {}) {
   const [appointments, setAppointments] = useState<CdhfAppointment[]>([]);
   const [activeMonth, setActiveMonthState] = useState<string>(() =>
     currentMonthKey()
@@ -456,6 +458,12 @@ export function useCdhfAppointments() {
       id: string,
       patch: CdhfAppointmentUpdate
     ): Promise<CdhfAppointmentsResult<CdhfAppointment>> => {
+      if (!isAdmin) {
+        return {
+          data: null,
+          error: "Solo la administración puede modificar citas CdHF.",
+        };
+      }
       if (!Object.values(patch).some((value) => value !== undefined)) {
         return { data: null, error: "No hay cambios para guardar." };
       }
@@ -466,9 +474,19 @@ export function useCdhfAppointments() {
         return { data: null, error: "Debe indicar el motivo de cancelación." };
       }
 
+      const normalizedPatch: CdhfAppointmentUpdate =
+        patch.status && patch.status !== "cancelled"
+          ? { ...patch, cancellation_reason: null }
+          : patch.status === "cancelled"
+            ? {
+                ...patch,
+                cancellation_reason: patch.cancellation_reason?.trim() ?? null,
+              }
+            : patch;
+
       const { data, error: updateError } = await db
         .from("cdhf_appointments")
-        .update(patch)
+        .update(normalizedPatch)
         .eq("id", id)
         .select("*")
         .maybeSingle();
@@ -490,7 +508,7 @@ export function useCdhfAppointments() {
       syncAppointment(data);
       return { data, error: null };
     },
-    [syncAppointment]
+    [isAdmin, syncAppointment]
   );
 
   const cancelAppointment = useCallback(
@@ -498,6 +516,12 @@ export function useCdhfAppointments() {
       id: string,
       reason: string
     ): Promise<CdhfAppointmentsResult<CdhfAppointment>> => {
+      if (!isAdmin) {
+        return {
+          data: null,
+          error: "Solo la administración puede cancelar citas CdHF.",
+        };
+      }
       const trimmedReason = reason.trim();
       if (!trimmedReason) {
         return { data: null, error: "Debe indicar el motivo de cancelación." };
@@ -529,7 +553,7 @@ export function useCdhfAppointments() {
       syncAppointment(data);
       return { data, error: null };
     },
-    [syncAppointment]
+    [isAdmin, syncAppointment]
   );
 
   return {

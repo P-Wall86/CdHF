@@ -17,6 +17,7 @@ import ItinerantPanel from "@/components/ItinerantPanel";
 import ErrorScreen from "@/components/ErrorScreen";
 import { supabaseConfigError } from "@/lib/supabase";
 import { profileRoleLabels } from "@/utils/roles";
+import { monthKeyFromDate } from "@/utils/dates";
 import { useAuth } from "@/hooks/useAuth";
 import { useScheduleData } from "@/hooks/useScheduleData";
 import { useCdhfAppointments } from "@/hooks/useCdhfAppointments";
@@ -39,6 +40,7 @@ function AgendaApp() {
   const {
     user,
     profile,
+    profileError,
     role,
     isAdmin,
     canRequestItinerant,
@@ -46,6 +48,7 @@ function AgendaApp() {
     signIn,
     signOut,
     createManagedUser,
+    refreshProfile,
   } = useAuth();
 
   const {
@@ -68,11 +71,10 @@ function AgendaApp() {
     cancelByPhone,
     updateAppointment: updateCdhfAppointment,
     cancelAppointment: cancelCdhfAppointment,
-  } = useCdhfAppointments();
+  } = useCdhfAppointments({ isAdmin });
 
   const {
     appointments: itinerantAppointments,
-    setActiveMonth: setItinerantActiveMonth,
     loading: itinerantLoading,
     error: itinerantError,
     refresh: refreshItinerantAppointments,
@@ -82,7 +84,7 @@ function AgendaApp() {
     cancelAppointment: cancelItinerantAppointment,
   } = useItinerantAppointments({
     user,
-    role,
+    isAdmin,
     canRequestItinerant,
     authLoading,
   });
@@ -96,7 +98,7 @@ function AgendaApp() {
   }, [isAdmin, refreshCdhfAppointments]);
 
   const userId = user?.id ?? null;
-  const showItinerantTab = Boolean(user && canRequestItinerant);
+  const showItinerantTab = Boolean(user && (canRequestItinerant || isAdmin));
   const showAdminTab = !showItinerantTab || isAdmin;
 
   // Consultant / THF leader roles land on the Itinerantes tab after signing in.
@@ -126,18 +128,20 @@ function AgendaApp() {
     );
   }
 
+  const monthItinerantAppointments = itinerantAppointments.filter(
+    (appointment) => monthKeyFromDate(appointment.date) === cdhfActiveMonth
+  );
   const totalMonthlyAppointments =
-    cdhfAppointments.length + itinerantAppointments.length;
+    cdhfAppointments.length + monthItinerantAppointments.length;
   const pendingCount =
     cdhfAppointments.filter((appointment) => appointment.status === "pending")
       .length +
-    itinerantAppointments.filter(
+    monthItinerantAppointments.filter(
       (appointment) => appointment.status === "pending"
     ).length;
 
   const handleMonthChange = (month: string) => {
     setCdhfActiveMonth(month);
-    setItinerantActiveMonth(month);
   };
 
   return (
@@ -193,6 +197,24 @@ function AgendaApp() {
           </div>
         )}
 
+        {user && profileError && (
+          <div className="mb-6 flex flex-col gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 sm:flex-row sm:items-center sm:justify-between">
+            <span>
+              No se pudo cargar el perfil completo ({profileError}). Los permisos
+              se verifican también contra la base de datos.
+            </span>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="shrink-0 border-amber-300 bg-white text-amber-900 hover:bg-amber-100"
+              onClick={() => void refreshProfile()}
+            >
+              Reintentar perfil
+            </Button>
+          </div>
+        )}
+
         <Tabs value={tab} onValueChange={setTab} className="w-full">
           <TabsList className="mb-6 h-12 rounded-xl bg-white p-1 shadow-sm ring-1 ring-slate-200">
             <TabsTrigger
@@ -244,12 +266,15 @@ function AgendaApp() {
               <ItinerantPanel
                 profile={profile}
                 role={role}
+                isAdmin={isAdmin}
                 appointments={itinerantAppointments}
                 loading={itinerantLoading}
                 onRefresh={refreshItinerantAppointments}
                 onCreateItinerant={createItinerantAppointment}
                 onFetchTakenItinerantDates={fetchTakenItinerantDates}
-                canRequestItinerant={canRequestItinerant}
+                onUpdateItinerant={updateItinerantAppointment}
+                onCancelItinerant={cancelItinerantAppointment}
+                canRequestItinerant={canRequestItinerant || isAdmin}
                 onLogout={async () => {
                   await signOut();
                 }}

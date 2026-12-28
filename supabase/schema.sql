@@ -12,6 +12,8 @@ exception
   when duplicate_object then null;
 end $$;
 
+alter type public.profile_role add value if not exists 'consultant';
+
 do $$
 begin
   create type public.season_type as enum ('summer', 'winter', 'all_year');
@@ -153,9 +155,11 @@ create index if not exists cdhf_appointments_management_code_idx on public.cdhf_
 create index if not exists itinerant_appointments_date_idx on public.itinerant_appointments (date);
 create index if not exists itinerant_appointments_user_id_idx on public.itinerant_appointments (user_id);
 -- Itinerant same-day exclusivity: at most one active (non-cancelled) appointment per date.
-create unique index if not exists itinerant_appointments_active_date_unique
+-- Predicate uses enum comparison (IMMUTABLE); status::text is STABLE and fails 42P17.
+drop index if exists public.itinerant_appointments_active_date_unique;
+create unique index itinerant_appointments_active_date_unique
   on public.itinerant_appointments (date)
-  where (status::text not in ('cancelled', 'rejected'));
+  where (status <> 'cancelled'::public.appointment_status);
 create index if not exists blocked_dates_date_idx on public.blocked_dates (date);
 create index if not exists temple_trips_date_idx on public.temple_trips (date);
 create index if not exists audit_logs_created_at_idx on public.audit_logs (created_at desc);
@@ -170,12 +174,13 @@ security definer
 set search_path = public
 as $$
 begin
-  insert into public.profiles (id, email, full_name, unit)
+  insert into public.profiles (id, email, full_name, unit, role)
   values (
     new.id,
     coalesce(new.email, ''),
     new.raw_user_meta_data ->> 'full_name',
-    new.raw_user_meta_data ->> 'unit'
+    new.raw_user_meta_data ->> 'unit',
+    'thf_leader'::public.profile_role
   )
   on conflict (id) do nothing;
   return new;
@@ -202,7 +207,7 @@ as $$
     select 1
     from public.profiles
     where id = auth.uid()
-      and role = 'admin'
+      and role::text = 'admin'
   );
 $$;
 
@@ -221,7 +226,7 @@ as $$
   );
 $$;
 
--- consultant and thf_leader share the same itinerant-request permissions.
+-- admin, consultant and thf_leader share itinerant-request permission.
 create or replace function public.can_request_itinerant()
 returns boolean
 language sql
@@ -233,13 +238,15 @@ as $$
     select 1
     from public.profiles
     where id = auth.uid()
-      and role::text in ('thf_leader', 'consultant')
+      and role::text in ('admin', 'consultant', 'thf_leader')
   );
 $$;
 
 -- Returns only dates of active itinerant appointments (no personal data) so the
 -- UI can disable taken dates regardless of per-row unit RLS on the table.
-create or replace function public.get_taken_itinerant_dates(
+drop function if exists public.get_taken_itinerant_dates();
+drop function if exists public.get_taken_itinerant_dates(date, date);
+create function public.get_taken_itinerant_dates(
   p_from date default null,
   p_to date default null
 )
@@ -686,27 +693,50 @@ create policy "Public can read active temple trips"
   to anon, authenticated
   using (is_active = true);
 
--- Public CdHF appointment requests ------------------------------------------
+-- Clean any stale/conflicting policies on profiles, itinerant and CdHF tables --
 
-drop policy if exists "Public can create cdhf appointments" on public.cdhf_appointments;
-create policy "Public can create cdhf appointments"
-  on public.cdhf_appointments
-  for insert
-  to anon, authenticated
-  with check (status = 'pending');
+do $$
+declare
+  pol record;
+begin
+  for pol in
+    select schemaname, tablename, policyname
+    from pg_policies
+    where schemaname = 'public'
+      and tablename in (
+        'profiles',
+        'itinerant_appointments',
+        'cdhf_appointments'
+      )
+  loop
+    execute format(
+      'drop policy if exists %I on %I.%I',
+      pol.policyname,
+      pol.schemaname,
+      pol.tablename
+    );
+  end loop;
+end;
+$$;
 
--- Profiles: users can read their own profile ---------------------------------
+-- Profiles: own row read + admin full access ---------------------------------
 
-drop policy if exists "Users can read own profile" on public.profiles;
 create policy "Users can read own profile"
   on public.profiles
   for select
   to authenticated
   using (id = auth.uid());
 
--- Consultant and THF leaders: insert and read own/unit itinerant appointments only
+create policy "Admins have full access to profiles"
+  on public.profiles
+  for all
+  to authenticated
+  using (public.is_admin())
+  with check (public.is_admin());
 
-drop policy if exists "THF leaders can create own itinerant appointments" on public.itinerant_appointments;
+-- Itinerant role matrix: admin / consultant / thf_leader request; unit-scoped read
+-- Admin alone approves, rejects, edits or cancels (no non-admin UPDATE/DELETE) --
+
 create policy "Authorized roles can create own itinerant appointments"
   on public.itinerant_appointments
   for insert
@@ -714,12 +744,9 @@ create policy "Authorized roles can create own itinerant appointments"
   with check (
     user_id = auth.uid()
     and public.can_request_itinerant()
-    and status = 'pending'
+    and status = 'pending'::public.appointment_status
   );
 
-drop policy if exists "THF leaders can read own itinerant appointments" on public.itinerant_appointments;
-drop policy if exists "Authorized roles can read own itinerant appointments" on public.itinerant_appointments;
-drop policy if exists "Authorized roles can read unit itinerant appointments" on public.itinerant_appointments;
 create policy "Authorized roles can read unit itinerant appointments"
   on public.itinerant_appointments
   for select
@@ -742,19 +769,29 @@ create policy "Authorized roles can read unit itinerant appointments"
     )
   );
 
--- Note: consultants and THF leaders deliberately have no UPDATE or DELETE
--- policies on itinerant_appointments, so they cannot approve or cancel them.
--- Approval and cancellation are admin actions; cancellations require a reason.
-
--- Admin full access to all tables -------------------------------------------
-
-drop policy if exists "Admins have full access to profiles" on public.profiles;
-create policy "Admins have full access to profiles"
-  on public.profiles
+create policy "Admins have full access to itinerant appointments"
+  on public.itinerant_appointments
   for all
   to authenticated
   using (public.is_admin())
   with check (public.is_admin());
+
+-- CdHF: public insert (pending), admin-only SELECT/UPDATE; phone RPCs bypass RLS
+
+create policy "Public can create cdhf appointments"
+  on public.cdhf_appointments
+  for insert
+  to anon, authenticated
+  with check (status = 'pending'::public.appointment_status);
+
+create policy "Admins have full access to cdhf appointments"
+  on public.cdhf_appointments
+  for all
+  to authenticated
+  using (public.is_admin())
+  with check (public.is_admin());
+
+-- Admin full access to configuration tables ----------------------------------
 
 drop policy if exists "Admins have full access to schedule configs" on public.schedule_configs;
 create policy "Admins have full access to schedule configs"
@@ -767,22 +804,6 @@ create policy "Admins have full access to schedule configs"
 drop policy if exists "Admins have full access to blocked dates" on public.blocked_dates;
 create policy "Admins have full access to blocked dates"
   on public.blocked_dates
-  for all
-  to authenticated
-  using (public.is_admin())
-  with check (public.is_admin());
-
-drop policy if exists "Admins have full access to cdhf appointments" on public.cdhf_appointments;
-create policy "Admins have full access to cdhf appointments"
-  on public.cdhf_appointments
-  for all
-  to authenticated
-  using (public.is_admin())
-  with check (public.is_admin());
-
-drop policy if exists "Admins have full access to itinerant appointments" on public.itinerant_appointments;
-create policy "Admins have full access to itinerant appointments"
-  on public.itinerant_appointments
   for all
   to authenticated
   using (public.is_admin())
@@ -803,30 +824,37 @@ create policy "Admins have full access to temple trips"
 grant usage on schema public to anon, authenticated;
 
 grant select on public.schedule_configs, public.blocked_dates, public.temple_trips to anon, authenticated;
-grant insert on public.cdhf_appointments to anon, authenticated;
 
-grant select on public.profiles to authenticated;
-grant select, insert on public.itinerant_appointments to authenticated;
+revoke all on public.profiles from public, anon, authenticated;
+grant select, insert, update on public.profiles to authenticated;
+grant all on public.profiles to service_role;
 
-grant all on public.profiles,
-  public.schedule_configs,
+revoke all on public.cdhf_appointments from public, anon, authenticated;
+grant insert on public.cdhf_appointments to anon;
+grant select, insert, update on public.cdhf_appointments to authenticated;
+grant all on public.cdhf_appointments to service_role;
+
+revoke all on public.itinerant_appointments from public, anon, authenticated;
+grant select, insert, update on public.itinerant_appointments to authenticated;
+grant all on public.itinerant_appointments to service_role;
+
+grant all on public.schedule_configs,
   public.blocked_dates,
-  public.cdhf_appointments,
-  public.itinerant_appointments,
   public.temple_trips
   to authenticated;
 
-revoke all on public.audit_logs from anon, authenticated;
+revoke all on public.audit_logs from public, anon, authenticated;
 grant select on public.audit_logs to authenticated;
 grant select, insert on public.audit_logs to service_role;
 
 grant execute on function public.generate_management_code() to anon, authenticated;
-grant execute on function public.is_admin() to authenticated;
+grant execute on function public.is_admin() to authenticated, service_role;
 grant execute on function public.is_thf_leader() to authenticated;
-grant execute on function public.can_request_itinerant() to authenticated;
+revoke all on function public.can_request_itinerant() from public, anon;
+grant execute on function public.can_request_itinerant() to authenticated, service_role;
 
 revoke all on function public.get_taken_itinerant_dates(date, date) from public, anon;
-grant execute on function public.get_taken_itinerant_dates(date, date) to authenticated;
+grant execute on function public.get_taken_itinerant_dates(date, date) to authenticated, service_role;
 
 revoke all on function public.create_cdhf_appointment(date, time, public.modality_type, text, text, boolean, text, integer) from public;
 grant execute on function public.create_cdhf_appointment(date, time, public.modality_type, text, text, boolean, text, integer) to anon, authenticated;

@@ -60,9 +60,35 @@ function translateAuthError(error: unknown, fallback: string): string {
   return fallback;
 }
 
+interface RpcRoleFlags {
+  isAdmin: boolean;
+  canRequestItinerant: boolean;
+}
+
+async function fetchRpcRoleFlags(): Promise<RpcRoleFlags | null> {
+  try {
+    const [adminRes, itinerantRes] = await Promise.all([
+      supabase.rpc("is_admin"),
+      supabase.rpc("can_request_itinerant"),
+    ]);
+    if (adminRes.error && itinerantRes.error) return null;
+    const rpcIsAdmin = !adminRes.error && adminRes.data === true;
+    const rpcCanItinerant =
+      (!itinerantRes.error && itinerantRes.data === true) || rpcIsAdmin;
+    return {
+      isAdmin: rpcIsAdmin,
+      canRequestItinerant: rpcCanItinerant,
+    };
+  } catch {
+    return null;
+  }
+}
+
 export function useAuth() {
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
+  const [rpcRoles, setRpcRoles] = useState<RpcRoleFlags | null>(null);
+  const [profileError, setProfileError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -83,6 +109,8 @@ export function useAuth() {
         setUser(sessionUser);
         if (!sessionUser) {
           setProfile(null);
+          setRpcRoles(null);
+          setProfileError(null);
           setLoading(false);
         }
       } catch (error) {
@@ -90,6 +118,8 @@ export function useAuth() {
         if (!active) return;
         setUser(null);
         setProfile(null);
+        setRpcRoles(null);
+        setProfileError(null);
         setLoading(false);
       }
     };
@@ -105,6 +135,8 @@ export function useAuth() {
         setUser(nextUser);
         if (!nextUser) {
           setProfile(null);
+          setRpcRoles(null);
+          setProfileError(null);
           setLoading(false);
         }
       });
@@ -124,32 +156,49 @@ export function useAuth() {
     const userId = user?.id;
     if (!userId) {
       setProfile(null);
+      setRpcRoles(null);
+      setProfileError(null);
       return;
     }
 
     let active = true;
     setProfile(null);
+    setRpcRoles(null);
+    setProfileError(null);
     setLoading(true);
 
     void (async () => {
       try {
-        const { data, error } = await supabase
-          .from("profiles")
-          .select("*")
-          .eq("id", userId)
-          .maybeSingle();
+        const [profileResult, rpcFlags] = await Promise.all([
+          supabase
+            .from("profiles")
+            .select("*")
+            .eq("id", userId)
+            .maybeSingle(),
+          fetchRpcRoleFlags(),
+        ]);
 
         if (!active) return;
+        setRpcRoles(rpcFlags);
+        const { data, error } = profileResult;
         if (error) {
           console.error("Error al cargar el perfil:", error.message);
           setProfile(null);
+          setProfileError(error.message);
+        } else if (!data) {
+          setProfile(null);
+          setProfileError(
+            "No se encontró el perfil del usuario en la base de datos."
+          );
         } else {
           setProfile(data);
+          setProfileError(null);
         }
       } catch (error) {
         if (!active) return;
         console.error("Error inesperado al cargar el perfil:", error);
         setProfile(null);
+        setProfileError("No se pudo cargar el perfil del usuario.");
       } finally {
         if (active) setLoading(false);
       }
@@ -161,30 +210,49 @@ export function useAuth() {
   }, [user?.id]);
 
   const role: ProfileRole | null = profile?.role ?? null;
-  const isAdmin = role === "admin";
-  const isThfLeader = role === "thf_leader";
-  const isConsultant = role === "consultant";
-  const canRequestItinerant = isAdmin || isThfLeader || isConsultant;
+  const isAdmin = profile
+    ? profile.role === "admin"
+    : (rpcRoles?.isAdmin ?? false);
+  const isThfLeader = profile?.role === "thf_leader";
+  const isConsultant = profile?.role === "consultant";
+  const canRequestItinerant = profile
+    ? isAdmin || isThfLeader || isConsultant
+    : (rpcRoles?.canRequestItinerant ?? rpcRoles?.isAdmin ?? false);
 
   const refreshProfile = useCallback(async (): Promise<Profile | null> => {
     if (!user?.id) {
       setProfile(null);
+      setRpcRoles(null);
+      setProfileError(null);
       return null;
     }
     try {
-      const { data, error } = await supabase
-        .from("profiles")
-        .select("*")
-        .eq("id", user.id)
-        .maybeSingle();
+      const [{ data, error }, rpcFlags] = await Promise.all([
+        supabase
+          .from("profiles")
+          .select("*")
+          .eq("id", user.id)
+          .maybeSingle(),
+        fetchRpcRoleFlags(),
+      ]);
+      setRpcRoles(rpcFlags);
       if (error) {
         console.error("Error al actualizar el perfil:", error.message);
+        setProfileError(error.message);
+        return null;
+      }
+      if (!data) {
+        setProfileError(
+          "No se encontró el perfil del usuario en la base de datos."
+        );
         return null;
       }
       setProfile(data);
+      setProfileError(null);
       return data;
     } catch (error) {
       console.error("Error inesperado al actualizar el perfil:", error);
+      setProfileError("No se pudo cargar el perfil del usuario.");
       return null;
     }
   }, [user?.id]);
@@ -366,6 +434,7 @@ export function useAuth() {
     () => ({
       user,
       profile,
+      profileError,
       role,
       isAdmin,
       isThfLeader,
@@ -380,6 +449,7 @@ export function useAuth() {
     [
       user,
       profile,
+      profileError,
       role,
       isAdmin,
       isThfLeader,

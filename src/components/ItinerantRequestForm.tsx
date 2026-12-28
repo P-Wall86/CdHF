@@ -109,21 +109,42 @@ export default function ItinerantRequestForm({
   const [itinerantSuccess, setItinerantSuccess] = useState<string | null>(null);
   const [takenItinerantDates, setTakenItinerantDates] = useState<string[]>([]);
   const [takenDatesLoading, setTakenDatesLoading] = useState(false);
+  const [takenDatesError, setTakenDatesError] = useState<string | null>(null);
   const [upcomingSaturdays] = useState(() => getUpcomingSaturdays(12));
 
   const canSubmitItinerant =
     Boolean(onCreateItinerant) && (canRequestItinerant || isAdmin);
 
-  const refreshTakenItinerantDates = useCallback(async (): Promise<
-    string[] | null
-  > => {
-    if (!onFetchTakenItinerantDates) return null;
+  const refreshTakenItinerantDates = useCallback(async (): Promise<{
+    dates: string[] | null;
+    error: string | null;
+  }> => {
+    if (!onFetchTakenItinerantDates) {
+      const message =
+        "La verificación de disponibilidad no está disponible en este momento.";
+      setTakenDatesError(message);
+      return { dates: null, error: message };
+    }
     setTakenDatesLoading(true);
     try {
       const result = await onFetchTakenItinerantDates();
-      if (result.error || !result.data) return null;
+      if (result.error) {
+        setTakenDatesError(result.error);
+        return { dates: null, error: result.error };
+      }
+      if (!result.data) {
+        const message = "No se pudo obtener la lista de fechas ocupadas.";
+        setTakenDatesError(message);
+        return { dates: null, error: message };
+      }
       setTakenItinerantDates(result.data);
-      return result.data;
+      setTakenDatesError(null);
+      return { dates: result.data, error: null };
+    } catch {
+      const message =
+        "No se pudo conectar para verificar las fechas ocupadas. Intente nuevamente.";
+      setTakenDatesError(message);
+      return { dates: null, error: message };
     } finally {
       setTakenDatesLoading(false);
     }
@@ -176,8 +197,16 @@ export default function ItinerantRequestForm({
 
     try {
       // Live re-check right before submitting against active appointments.
-      const freshTaken = await refreshTakenItinerantDates();
-      const effectiveTaken = freshTaken ?? takenItinerantDates;
+      // Never submit blind when the availability check fails.
+      const liveCheck = await refreshTakenItinerantDates();
+      if (!liveCheck.dates || liveCheck.error) {
+        setItinerantError(
+          liveCheck.error ??
+            "No se pudo verificar la disponibilidad en vivo. Intente nuevamente antes de enviar la solicitud."
+        );
+        return;
+      }
+      const effectiveTaken = liveCheck.dates;
       if (effectiveTaken.includes(itinerantForm.date)) {
         setItinerantErrors({
           ...errors,
@@ -360,6 +389,25 @@ export default function ItinerantRequestForm({
                     </span>
                   )}
                 </div>
+
+                {takenDatesError && (
+                  <div className="flex flex-col gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="flex items-start gap-2">
+                      <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+                      <span>{takenDatesError}</span>
+                    </div>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="shrink-0 border-amber-300 bg-white text-amber-900 hover:bg-amber-100"
+                      disabled={takenDatesLoading}
+                      onClick={() => void refreshTakenItinerantDates()}
+                    >
+                      Reintentar
+                    </Button>
+                  </div>
+                )}
 
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
                   {upcomingSaturdays.map((dateKey) => {
