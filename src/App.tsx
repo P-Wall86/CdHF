@@ -49,7 +49,7 @@ function AgendaApp() {
     refreshProfile,
   } = useAuth();
 
-  const { error: scheduleError } = useScheduleData();
+  const { blockedDates, error: scheduleError } = useScheduleData();
 
   const {
     appointments: cdhfAppointments,
@@ -224,6 +224,8 @@ function AgendaApp() {
               onLookupCdhf={lookupByPhone}
               onUpdateCdhf={updateByPhone}
               onCancelCdhf={cancelByPhone}
+              bookedAppointments={cdhfAppointments}
+              blockedDates={blockedDates}
             />
             {!user && (
               <p className="mt-6 text-center text-sm text-slate-600">

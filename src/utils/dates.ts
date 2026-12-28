@@ -398,3 +398,177 @@ export function monthLabel(key: string): string {
   const idx = Number(m) - 1;
   return `${names[idx] ?? m} ${y}`;
 }
+
+// ============================================================================
+// CdHF seasonal schedule (Wednesdays, Thursdays, Fridays only)
+// ============================================================================
+
+export type AstronomicalSeason = ItinerantSeason;
+
+/**
+ * Astronomical Southern Hemisphere season derived from numeric mmdd cutoffs
+ * (reuses the same exact MM-DD cutoffs and local-safe parser).
+ */
+export function getAstronomicalSeason(dateKey: string): AstronomicalSeason {
+  return getItinerantSeason(dateKey);
+}
+
+/** Local weekday numbers enabled for CdHF: 3 = miércoles, 4 = jueves, 5 = viernes. */
+export const CDHF_ALLOWED_WEEKDAYS: readonly number[] = [3, 4, 5];
+
+/** Reopening date for Thu/Fri summer window: Jan 7 (numeric mmdd = 107). */
+export const CDHF_THU_FRI_REOPENING_MMDD = 107;
+
+export interface CdhfSlotOption {
+  /** HH:MM persisted in cdhf_appointments.time. */
+  value: string;
+  startTime: string;
+  endTime: string;
+  /** Window label displayed to users, e.g. "10:00 - 11:30". */
+  label: string;
+}
+
+/** Wednesday slot (all year): 10:00 - 11:30. */
+export const CDHF_WEDNESDAY_SLOTS: readonly CdhfSlotOption[] = [
+  {
+    value: "10:00",
+    startTime: "10:00",
+    endTime: "11:30",
+    label: "10:00 - 11:30",
+  },
+];
+
+/** Thursday & Friday summer / standard slot: 17:00 - 20:00. */
+export const CDHF_THU_FRI_SUMMER_SLOTS: readonly CdhfSlotOption[] = [
+  {
+    value: "17:00",
+    startTime: "17:00",
+    endTime: "20:00",
+    label: "17:00 - 20:00",
+  },
+];
+
+/** Thursday & Friday winter slot (0621..0921): 16:00 - 19:00. */
+export const CDHF_THU_FRI_WINTER_SLOTS: readonly CdhfSlotOption[] = [
+  {
+    value: "16:00",
+    startTime: "16:00",
+    endTime: "19:00",
+    label: "16:00 - 19:00",
+  },
+];
+
+export function isCdhfAllowedWeekday(weekday: number): boolean {
+  return CDHF_ALLOWED_WEEKDAYS.includes(weekday);
+}
+
+/**
+ * True for Thursday/Friday dates between Jan 1 and Jan 6 (mmdd 101..106),
+ * i.e. before the Jan 7 summer reopening. Wednesdays are open all year.
+ */
+export function isCdhfBeforeReopening(dateKey: string): boolean {
+  const local = parseLocalDate(dateKey);
+  if (!local) return false;
+  const weekday = local.getDay();
+  if (weekday !== 4 && weekday !== 5) return false;
+  const mmdd = toMmdd(local.getMonth() + 1, local.getDate());
+  return mmdd >= 101 && mmdd < CDHF_THU_FRI_REOPENING_MMDD;
+}
+
+/**
+ * Seasonal CdHF slots for a YYYY-MM-DD key (local-safe):
+ * - Wednesday (all year): 10:00 - 11:30 (value "10:00").
+ * - Thu/Fri before Jan 7 reopening (Jan 1–6): none ([]).
+ * - Thu/Fri winter (mmdd 621..921): 16:00 - 19:00 (value "16:00").
+ * - Thu/Fri summer/standard (all other non-winter dates): 17:00 - 20:00 ("17:00").
+ * Any other weekday returns [].
+ */
+export function getCdhfSlotsForDate(
+  dateKey: string
+): readonly CdhfSlotOption[] {
+  const local = parseLocalDate(dateKey);
+  if (!local) return [];
+  const weekday = local.getDay();
+  if (!isCdhfAllowedWeekday(weekday)) return [];
+
+  if (weekday === 3) return CDHF_WEDNESDAY_SLOTS;
+  if (isCdhfBeforeReopening(dateKey)) return [];
+
+  return getAstronomicalSeason(dateKey) === "winter"
+    ? CDHF_THU_FRI_WINTER_SLOTS
+    : CDHF_THU_FRI_SUMMER_SLOTS;
+}
+
+export function isCdhfTimeValidForDate(
+  dateKey: string,
+  time: string
+): boolean {
+  if (!time) return false;
+  const normalized = time.slice(0, 5);
+  return getCdhfSlotsForDate(dateKey).some(
+    (slot) => slot.value === normalized
+  );
+}
+
+/**
+ * Upcoming valid CdHF dates (Wed/Thu/Fri with slots, skipping Jan 1–6 Thu/Fri)
+ * starting from `fromDateKey` (inclusive, default local today).
+ */
+export function getUpcomingCdhfDates(
+  count = 12,
+  fromDateKey: string = toLocalDateKey(new Date())
+): string[] {
+  const start =
+    parseLocalDate(fromDateKey) ?? parseLocalDate(toLocalDateKey(new Date()));
+  if (!start) return [];
+
+  const result: string[] = [];
+  const cursor = new Date(
+    start.getFullYear(),
+    start.getMonth(),
+    start.getDate(),
+    0,
+    0,
+    0,
+    0
+  );
+  let guard = 0;
+  while (result.length < count && guard < 366 * 2) {
+    const key = toLocalDateKey(cursor);
+    if (getCdhfSlotsForDate(key).length > 0) {
+      result.push(key);
+    }
+    cursor.setDate(cursor.getDate() + 1);
+    guard += 1;
+  }
+  return result;
+}
+
+/** Canonical key for a CdHF date + slot combination ("YYYY-MM-DDTHH:MM"). */
+export function cdhfSlotKey(date: string, time: string): string {
+  return `${date.slice(0, 10)}T${time.slice(0, 5)}`;
+}
+
+/**
+ * Occupied date+slot keys from non-cancelled CdHF appointments.
+ * Pass `excludeId` when editing an existing appointment so its own slot
+ * is not treated as occupied against itself.
+ */
+export function getBookedCdhfSlotKeys(
+  appointments: ReadonlyArray<{
+    id?: string;
+    date: string;
+    time: string;
+    status: string;
+  }>,
+  excludeId?: string
+): Set<string> {
+  const keys = new Set<string>();
+  for (const appt of appointments) {
+    if (!appt || appt.status === "cancelled") continue;
+    if (excludeId && appt.id === excludeId) continue;
+    if (!appt.date || !appt.time) continue;
+    keys.add(cdhfSlotKey(appt.date, appt.time));
+  }
+  return keys;
+}

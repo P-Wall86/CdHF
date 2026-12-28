@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   Card,
   CardContent,
@@ -23,16 +23,19 @@ import {
   AlertCircle,
   CalendarPlus,
   CheckCircle2,
+  Clock,
   Edit3,
   Loader2,
   MessageCircle,
   Phone,
   Save,
   Search,
+  Users,
   XCircle,
 } from "lucide-react";
 import type {
   AppointmentStatus,
+  BlockedDate,
   CdhfAppointment,
   Modality,
 } from "@/types/database";
@@ -41,7 +44,18 @@ import type {
   CdhfAppointmentPublicUpdate,
   CdhfAppointmentsResult,
 } from "@/hooks/useCdhfAppointments";
-import { formatDateDMY } from "@/utils/dates";
+import {
+  cdhfSlotKey,
+  formatDateDMY,
+  getBookedCdhfSlotKeys,
+  getCdhfSlotsForDate,
+  getUpcomingCdhfDates,
+  isCdhfTimeValidForDate,
+  monthKeyFromDate,
+  monthLabel,
+  parseLocalDate,
+  toLocalDateKey,
+} from "@/utils/dates";
 
 interface Props {
   onCreateCdhf: (
@@ -60,7 +74,12 @@ interface Props {
     phone: string,
     reason: string
   ) => Promise<CdhfAppointmentsResult<CdhfAppointment>>;
+  bookedAppointments?: CdhfAppointment[];
+  blockedDates?: BlockedDate[];
 }
+
+type BookingType = "individual" | "group";
+type LdsAccountChoice = "yes" | "no" | "forgot";
 
 interface CdhfForm {
   date: string;
@@ -68,12 +87,32 @@ interface CdhfForm {
   modality: Modality;
   full_name: string;
   phone: string;
-  has_lds_account: boolean;
+  ldsAccount: LdsAccountChoice;
   calling: string;
+  bookingType: BookingType;
+  organization: string;
   people_count: string;
 }
 
 type FormErrors = Record<string, string>;
+
+const CDHF_GROUP_ORGANIZATIONS: readonly string[] = [
+  "Sociedad de Socorro",
+  "Mujeres Jóvenes",
+  "Hombres Jóvenes",
+  "Cuórum de Élderes",
+];
+
+const CDHF_GROUP_PEOPLE_COUNTS: readonly string[] = Array.from(
+  { length: 19 },
+  (_, index) => String(index + 2)
+);
+
+const ldsAccountLabels: Record<LdsAccountChoice, string> = {
+  yes: "Sí, tengo cuenta",
+  no: "No, no tengo cuenta",
+  forgot: "No recuerdo usuario o contraseña",
+};
 
 const emptyCdhfForm: CdhfForm = {
   date: "",
@@ -81,8 +120,10 @@ const emptyCdhfForm: CdhfForm = {
   modality: "in_person",
   full_name: "",
   phone: "",
-  has_lds_account: false,
+  ldsAccount: "no",
   calling: "",
+  bookingType: "individual",
+  organization: "",
   people_count: "1",
 };
 
@@ -103,8 +144,96 @@ const statusStyles: Record<AppointmentStatus, string> = {
   cancelled: "border-rose-200 bg-rose-50 text-rose-700",
 };
 
+const GROUP_TAG_REGEX = /\[Grupo:\s*([^\]]+)\]/;
+const LDS_FORGOT_TAG = "[LDS: no recuerda usuario o contraseña]";
+
+/**
+ * Encodes group/LDS extras into the existing `calling` text column so no
+ * unmigrated Supabase columns are needed. Plain individual bookings with a
+ * standard Sí/No answer keep their exact legacy `calling` string untouched.
+ */
+function buildCallingPayload(form: CdhfForm): string {
+  const parts: string[] = [];
+  const base = form.calling.trim();
+  if (base) parts.push(base);
+  if (form.bookingType === "group" && form.organization.trim()) {
+    parts.push(`[Grupo: ${form.organization.trim()}]`);
+  }
+  if (form.ldsAccount === "forgot") {
+    parts.push(LDS_FORGOT_TAG);
+  }
+  return parts.join(" ");
+}
+
+function parseCallingMetadata(rawCalling: string): {
+  baseCalling: string;
+  organization: string;
+  isGroup: boolean;
+  hasForgotLdsTag: boolean;
+} {
+  const raw = (rawCalling ?? "").trim();
+  const groupMatch = GROUP_TAG_REGEX.exec(raw);
+  const hasForgotLdsTag = raw.includes(LDS_FORGOT_TAG);
+  const baseCalling = raw
+    .replace(GROUP_TAG_REGEX, "")
+    .replace(LDS_FORGOT_TAG, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+
+  return {
+    baseCalling,
+    organization: groupMatch ? groupMatch[1].trim() : "",
+    isGroup: Boolean(groupMatch),
+    hasForgotLdsTag,
+  };
+}
+
+function getAppointmentLdsLabel(appointment: CdhfAppointment): string {
+  if (appointment.has_lds_account) return ldsAccountLabels.yes;
+  return parseCallingMetadata(appointment.calling).hasForgotLdsTag
+    ? ldsAccountLabels.forgot
+    : ldsAccountLabels.no;
+}
+
+function getAppointmentCallingLabel(appointment: CdhfAppointment): string {
+  const meta = parseCallingMetadata(appointment.calling);
+  if (meta.organization) {
+    return meta.baseCalling
+      ? `${meta.baseCalling} · ${meta.organization}`
+      : meta.organization;
+  }
+  return meta.baseCalling || "—";
+}
+
+function buildCdhfPayload(form: CdhfForm): CdhfAppointmentInput {
+  return {
+    date: form.date,
+    time: form.time,
+    modality: form.modality,
+    full_name: form.full_name.trim(),
+    phone: form.phone.trim(),
+    has_lds_account: form.ldsAccount === "yes",
+    calling: buildCallingPayload(form),
+    people_count:
+      form.bookingType === "individual" ? 1 : Number(form.people_count),
+  };
+}
+
 function formatTime(time: string): string {
   return time.slice(0, 5);
+}
+
+function weekdayName(weekday: number): string {
+  const names = [
+    "Domingo",
+    "Lunes",
+    "Martes",
+    "Miércoles",
+    "Jueves",
+    "Viernes",
+    "Sábado",
+  ];
+  return names[weekday] ?? "";
 }
 
 function sortCdhfAppointments(
@@ -118,15 +247,27 @@ function sortCdhfAppointments(
 }
 
 function appointmentToCdhfForm(appointment: CdhfAppointment): CdhfForm {
+  const meta = parseCallingMetadata(appointment.calling);
+  const bookingType: BookingType =
+    meta.isGroup || appointment.people_count > 1 ? "group" : "individual";
   return {
     date: appointment.date,
     time: formatTime(appointment.time),
     modality: appointment.modality,
     full_name: appointment.full_name,
     phone: appointment.phone,
-    has_lds_account: appointment.has_lds_account,
-    calling: appointment.calling,
-    people_count: String(appointment.people_count),
+    ldsAccount: appointment.has_lds_account
+      ? "yes"
+      : meta.hasForgotLdsTag
+        ? "forgot"
+        : "no",
+    calling: meta.baseCalling,
+    bookingType,
+    organization: meta.organization,
+    people_count:
+      bookingType === "individual"
+        ? "1"
+        : String(Math.max(2, appointment.people_count)),
   };
 }
 
@@ -137,7 +278,7 @@ function buildWhatsAppReceiptUrl(appointment: CdhfAppointment): string {
     `Día: ${formatDateDMY(appointment.date)}`,
     `Hora: ${formatTime(appointment.time)} hs`,
     `Modalidad: ${modalityLabels[appointment.modality]}`,
-    "Centro de Historia Familiar · Estaca Posadas",
+    "Centro FamilySearch · Estaca Posadas",
   ].join("\n");
   return `https://wa.me/?text=${encodeURIComponent(text)}`;
 }
@@ -146,14 +287,54 @@ function validateCdhfForm(form: CdhfForm): FormErrors {
   const errors: FormErrors = {};
   if (!form.full_name.trim()) errors.full_name = "Ingrese el nombre.";
   if (!form.phone.trim()) errors.phone = "Ingrese un teléfono de contacto.";
-  if (!form.calling.trim()) errors.calling = "Ingrese el llamamiento.";
-  const peopleCount = Number(form.people_count);
-  if (!Number.isInteger(peopleCount) || peopleCount < 1) {
-    errors.people_count = "Ingrese una cantidad válida de personas.";
+  if (form.bookingType === "individual" && !form.calling.trim()) {
+    errors.calling = "Ingrese el llamamiento.";
   }
-  if (!form.date) errors.date = "Seleccione un día.";
-  if (!form.time) errors.time = "Seleccione una hora.";
+  if (form.bookingType === "group" && !form.organization.trim()) {
+    errors.organization = "Seleccione la organización.";
+  }
+
+  const peopleCount =
+    form.bookingType === "individual" ? 1 : Number(form.people_count);
+  if (
+    !Number.isInteger(peopleCount) ||
+    peopleCount < 1 ||
+    (form.bookingType === "group" && peopleCount < 2)
+  ) {
+    errors.people_count = "Seleccione una cantidad válida de personas.";
+  }
+
+  if (!form.date) {
+    errors.date = "Seleccione un día miércoles, jueves o viernes.";
+  } else if (getCdhfSlotsForDate(form.date).length === 0) {
+    errors.date =
+      "Los turnos CdHF son solo miércoles, jueves y viernes (jueves/viernes de verano desde el 7 de enero). Seleccione una tarjeta válida.";
+  }
+
+  if (!form.time) {
+    errors.time = "Seleccione un horario disponible.";
+  } else if (!isCdhfTimeValidForDate(form.date, form.time)) {
+    errors.time =
+      "El horario seleccionado no corresponde a la temporada de la fecha elegida.";
+  }
   return errors;
+}
+
+function groupDatesByMonthLabel(dates: string[]): Array<{
+  label: string;
+  dates: string[];
+}> {
+  const groups: Array<{ label: string; dates: string[] }> = [];
+  for (const key of dates) {
+    const label = monthLabel(monthKeyFromDate(key));
+    const last = groups[groups.length - 1];
+    if (last && last.label === label) {
+      last.dates.push(key);
+    } else {
+      groups.push({ label, dates: [key] });
+    }
+  }
+  return groups;
 }
 
 function CdhfFields({
@@ -161,16 +342,183 @@ function CdhfFields({
   form,
   errors,
   disabled,
-  onChange,
+  onPatch,
+  knownAppointments,
+  blockedDates,
+  excludeAppointmentId,
 }: {
   idPrefix: string;
   form: CdhfForm;
   errors: FormErrors;
   disabled?: boolean;
-  onChange: (key: keyof CdhfForm, value: string | boolean) => void;
+  onPatch: (patch: Partial<CdhfForm>) => void;
+  knownAppointments: CdhfAppointment[];
+  blockedDates: BlockedDate[];
+  excludeAppointmentId?: string;
 }) {
+  const todayKey = useMemo(() => toLocalDateKey(new Date()), []);
+  const occupiedKeys = useMemo(
+    () => getBookedCdhfSlotKeys(knownAppointments, excludeAppointmentId),
+    [knownAppointments, excludeAppointmentId]
+  );
+  const blockedDateSet = useMemo(
+    () =>
+      new Set(
+        blockedDates
+          .filter((item) => item.scope === "cdhf" || item.scope === "both")
+          .map((item) => item.date)
+      ),
+    [blockedDates]
+  );
+
+  const dateKeys = useMemo(() => {
+    const upcoming = getUpcomingCdhfDates(12, todayKey);
+    if (
+      form.date &&
+      form.date >= todayKey &&
+      getCdhfSlotsForDate(form.date).length > 0 &&
+      !upcoming.includes(form.date)
+    ) {
+      return [...upcoming, form.date].sort((a, b) => a.localeCompare(b));
+    }
+    return upcoming;
+  }, [form.date, todayKey]);
+  const dateGroups = useMemo(
+    () => groupDatesByMonthLabel(dateKeys),
+    [dateKeys]
+  );
+
+  const isGroup = form.bookingType === "group";
+  const daySlots = getCdhfSlotsForDate(form.date);
+
+  const handleBookingTypeChange = (nextType: BookingType) => {
+    if (nextType === "individual") {
+      onPatch({ bookingType: "individual", people_count: "1" });
+      return;
+    }
+    const currentCount = Number(form.people_count);
+    onPatch({
+      bookingType: "group",
+      organization: form.organization || CDHF_GROUP_ORGANIZATIONS[0],
+      people_count:
+        Number.isInteger(currentCount) && currentCount >= 2
+          ? String(currentCount)
+          : "2",
+    });
+  };
+
+  const handleDateSelect = (dateKey: string) => {
+    if (blockedDateSet.has(dateKey)) return;
+    const canKeepTime =
+      Boolean(form.time) &&
+      isCdhfTimeValidForDate(dateKey, form.time) &&
+      !occupiedKeys.has(cdhfSlotKey(dateKey, form.time));
+    onPatch({
+      date: dateKey,
+      time: canKeepTime ? form.time : "",
+    });
+  };
+
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
+      <div className="space-y-2.5 rounded-2xl border border-slate-200 bg-slate-50/60 p-4">
+        <Label className="flex items-center gap-1.5 text-sm font-semibold text-emerald-900">
+          <Users className="h-4 w-4 text-emerald-700" />
+          Tipo de cita
+        </Label>
+        <div
+          className="grid gap-2 sm:grid-cols-2"
+          role="radiogroup"
+          aria-label="Tipo de cita"
+        >
+          {(
+            [
+              { value: "individual", label: "Cita individual" },
+              { value: "group", label: "Cita en grupo" },
+            ] as const
+          ).map((option) => {
+            const checked = form.bookingType === option.value;
+            return (
+              <label
+                key={option.value}
+                className={`flex cursor-pointer items-center gap-2.5 rounded-xl border px-3 py-2.5 text-sm font-medium transition ${
+                  checked
+                    ? "border-emerald-600 bg-emerald-50 text-emerald-900"
+                    : "border-slate-200 bg-white text-slate-700 hover:border-emerald-300"
+                } ${disabled ? "pointer-events-none opacity-60" : ""}`}
+              >
+                <input
+                  type="radio"
+                  name={`${idPrefix}-booking-type`}
+                  value={option.value}
+                  checked={checked}
+                  onChange={() => handleBookingTypeChange(option.value)}
+                  disabled={disabled}
+                  className="h-4 w-4 accent-emerald-700"
+                />
+                {option.label}
+              </label>
+            );
+          })}
+        </div>
+
+        {isGroup ? (
+          <div className="grid gap-4 pt-1 sm:grid-cols-2">
+            <div className="space-y-2">
+              <Label htmlFor={`${idPrefix}-organization`}>Organización</Label>
+              <Select
+                value={form.organization}
+                onValueChange={(value) => onPatch({ organization: value })}
+                disabled={disabled}
+              >
+                <SelectTrigger id={`${idPrefix}-organization`}>
+                  <SelectValue placeholder="Seleccione una organización" />
+                </SelectTrigger>
+                <SelectContent>
+                  {CDHF_GROUP_ORGANIZATIONS.map((org) => (
+                    <SelectItem key={org} value={org}>
+                      {org}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {errors.organization && (
+                <p className="text-xs text-rose-600">{errors.organization}</p>
+              )}
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor={`${idPrefix}-people-count`}>
+                Cantidad de personas
+              </Label>
+              <Select
+                value={form.people_count}
+                onValueChange={(value) => onPatch({ people_count: value })}
+                disabled={disabled}
+              >
+                <SelectTrigger id={`${idPrefix}-people-count`}>
+                  <SelectValue placeholder="Seleccione cantidad" />
+                </SelectTrigger>
+                <SelectContent>
+                  {CDHF_GROUP_PEOPLE_COUNTS.map((count) => (
+                    <SelectItem key={count} value={count}>
+                      {count} personas
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {errors.people_count && (
+                <p className="text-xs text-rose-600">{errors.people_count}</p>
+              )}
+            </div>
+          </div>
+        ) : (
+          <p className="text-xs text-slate-500">
+            Cantidad de personas: <strong className="text-slate-700">1</strong>{" "}
+            (cita individual)
+          </p>
+        )}
+      </div>
+
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="space-y-2">
           <Label htmlFor={`${idPrefix}-full-name`}>Nombre completo</Label>
@@ -178,7 +526,7 @@ function CdhfFields({
             id={`${idPrefix}-full-name`}
             placeholder="Ej. Juan Pérez"
             value={form.full_name}
-            onChange={(e) => onChange("full_name", e.target.value)}
+            onChange={(e) => onPatch({ full_name: e.target.value })}
             disabled={disabled}
           />
           {errors.full_name && (
@@ -192,7 +540,7 @@ function CdhfFields({
             type="tel"
             placeholder="Ej. 376 400-0000"
             value={form.phone}
-            onChange={(e) => onChange("phone", e.target.value)}
+            onChange={(e) => onPatch({ phone: e.target.value })}
             disabled={disabled}
           />
           {errors.phone && (
@@ -203,12 +551,18 @@ function CdhfFields({
 
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="space-y-2">
-          <Label htmlFor={`${idPrefix}-calling`}>Llamamiento</Label>
+          <Label htmlFor={`${idPrefix}-calling`}>
+            {isGroup ? "Llamamiento (opcional)" : "Llamamiento"}
+          </Label>
           <Input
             id={`${idPrefix}-calling`}
-            placeholder="Ej. Élder, Consultor de templo"
+            placeholder={
+              isGroup
+                ? "Ej. Coordinador del grupo (opcional)"
+                : "Ej. Élder, Consultor de templo"
+            }
             value={form.calling}
-            onChange={(e) => onChange("calling", e.target.value)}
+            onChange={(e) => onPatch({ calling: e.target.value })}
             disabled={disabled}
           />
           {errors.calling && (
@@ -216,57 +570,12 @@ function CdhfFields({
           )}
         </div>
         <div className="space-y-2">
-          <Label htmlFor={`${idPrefix}-people-count`}>Cantidad de personas</Label>
-          <Input
-            id={`${idPrefix}-people-count`}
-            type="number"
-            min={1}
-            step={1}
-            value={form.people_count}
-            onChange={(e) => onChange("people_count", e.target.value)}
-            disabled={disabled}
-          />
-          {errors.people_count && (
-            <p className="text-xs text-rose-600">{errors.people_count}</p>
-          )}
-        </div>
-      </div>
-
-      <div className="grid gap-4 sm:grid-cols-2">
-        <div className="space-y-2">
-          <Label htmlFor={`${idPrefix}-date`}>Día</Label>
-          <Input
-            id={`${idPrefix}-date`}
-            type="date"
-            value={form.date}
-            onChange={(e) => onChange("date", e.target.value)}
-            disabled={disabled}
-          />
-          {errors.date && (
-            <p className="text-xs text-rose-600">{errors.date}</p>
-          )}
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor={`${idPrefix}-time`}>Hora</Label>
-          <Input
-            id={`${idPrefix}-time`}
-            type="time"
-            value={form.time}
-            onChange={(e) => onChange("time", e.target.value)}
-            disabled={disabled}
-          />
-          {errors.time && (
-            <p className="text-xs text-rose-600">{errors.time}</p>
-          )}
-        </div>
-      </div>
-
-      <div className="grid gap-4 sm:grid-cols-2">
-        <div className="space-y-2">
           <Label htmlFor={`${idPrefix}-modality`}>Modalidad</Label>
           <Select
             value={form.modality}
-            onValueChange={(value) => onChange("modality", value)}
+            onValueChange={(value) =>
+              onPatch({ modality: value as Modality })
+            }
             disabled={disabled}
           >
             <SelectTrigger id={`${idPrefix}-modality`}>
@@ -280,19 +589,185 @@ function CdhfFields({
             </SelectContent>
           </Select>
         </div>
-        <div className="space-y-2">
-          <Label htmlFor={`${idPrefix}-lds`}>Cuenta LDS</Label>
-          <label className="flex h-10 items-center gap-3 rounded-md border border-slate-200 bg-white px-3 text-sm text-slate-700">
-            <input
-              id={`${idPrefix}-lds`}
-              type="checkbox"
-              checked={form.has_lds_account}
-              onChange={(e) => onChange("has_lds_account", e.target.checked)}
-              disabled={disabled}
-              className="h-4 w-4 accent-emerald-700"
-            />
-            Sí, tengo cuenta LDS
-          </label>
+      </div>
+
+      <div className="space-y-2.5">
+        <Label className="text-sm font-semibold text-emerald-900">
+          Cuenta LDS
+        </Label>
+        <div
+          className="space-y-2 rounded-xl border border-slate-200 bg-white p-3"
+          role="radiogroup"
+          aria-label="Cuenta LDS"
+        >
+          {(Object.keys(ldsAccountLabels) as LdsAccountChoice[]).map(
+            (choice) => (
+              <label
+                key={choice}
+                className="flex cursor-pointer items-center gap-2.5 text-sm text-slate-700"
+              >
+                <input
+                  type="radio"
+                  name={`${idPrefix}-lds-account`}
+                  value={choice}
+                  checked={form.ldsAccount === choice}
+                  onChange={() => onPatch({ ldsAccount: choice })}
+                  disabled={disabled}
+                  className="h-4 w-4 accent-emerald-700"
+                />
+                {ldsAccountLabels[choice]}
+              </label>
+            )
+          )}
+        </div>
+      </div>
+
+      <div className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50/60 p-4">
+        <div className="space-y-1">
+          <Label className="flex items-center gap-1.5 text-sm font-semibold text-emerald-900">
+            <Clock className="h-4 w-4 text-emerald-700" />
+            Día y horario CdHF
+          </Label>
+          <p className="text-xs text-slate-500">
+            Miércoles 10:00 - 11:30 · Jueves y viernes 17:00 - 20:00 (estándar,
+            reapertura 7 de enero) y 16:00 - 19:00 en invierno (21/06–21/09).
+          </p>
+        </div>
+
+        <div className="space-y-4">
+          {dateGroups.map((group) => (
+            <div key={group.label} className="space-y-2">
+              <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+                {group.label}
+              </p>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                {group.dates.map((dateKey) => {
+                  const local = parseLocalDate(dateKey);
+                  const slotsForDay = getCdhfSlotsForDate(dateKey);
+                  const isBlocked = blockedDateSet.has(dateKey);
+                  const isUnavailable =
+                    isBlocked ||
+                    slotsForDay.length === 0 ||
+                    slotsForDay.every((slot) =>
+                      occupiedKeys.has(cdhfSlotKey(dateKey, slot.value))
+                    );
+                  const isSelected = form.date === dateKey;
+                  return (
+                    <button
+                      key={dateKey}
+                      type="button"
+                      disabled={disabled || isUnavailable}
+                      aria-pressed={isSelected}
+                      onClick={() => handleDateSelect(dateKey)}
+                      className={`flex flex-col items-start rounded-xl border px-3 py-2 text-left transition ${
+                        isUnavailable
+                          ? "cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400"
+                          : isSelected
+                            ? "border-emerald-700 bg-emerald-700 text-white shadow-sm"
+                            : "border-emerald-200 bg-white text-emerald-900 hover:border-emerald-400 hover:bg-emerald-50"
+                      }`}
+                    >
+                      <span
+                        className={`text-xs font-semibold ${
+                          isUnavailable
+                            ? "text-slate-400"
+                            : isSelected
+                              ? "text-emerald-100"
+                              : "text-emerald-700"
+                        }`}
+                      >
+                        {local ? weekdayName(local.getDay()) : ""}
+                      </span>
+                      <span
+                        className={`text-sm font-bold ${
+                          isUnavailable ? "line-through" : ""
+                        }`}
+                      >
+                        {formatDateDMY(dateKey)}
+                      </span>
+                      <span
+                        className={`text-[11px] font-medium ${
+                          isUnavailable
+                            ? "text-rose-500/90"
+                            : isSelected
+                              ? "text-emerald-100"
+                              : "text-emerald-700"
+                        }`}
+                      >
+                        {isUnavailable ? "No disponible" : "Disponible"}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <div className="space-y-2 border-t border-slate-200 pt-3">
+          <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+            Horario disponible
+          </p>
+          {!form.date ? (
+            <p className="rounded-xl border border-dashed border-slate-300 bg-white px-3 py-2.5 text-xs text-slate-500">
+              Seleccione primero una tarjeta de miércoles, jueves o viernes.
+            </p>
+          ) : blockedDateSet.has(form.date) ? (
+            <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs text-amber-900">
+              Esta fecha está bloqueada por administración. Seleccione otra
+              fecha disponible.
+            </p>
+          ) : daySlots.length === 0 ? (
+            <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs text-amber-900">
+              La fecha actual del registro ({formatDateDMY(form.date)}) no está
+              entre los días habilitados. Seleccione una tarjeta de miércoles,
+              jueves o viernes para continuar.
+            </p>
+          ) : (
+            <div className="flex flex-wrap gap-2">
+              {daySlots.map((slot) => {
+                const isTaken =
+                  blockedDateSet.has(form.date) ||
+                  occupiedKeys.has(cdhfSlotKey(form.date, slot.value));
+                const isSelected = form.time === slot.value;
+                return (
+                  <button
+                    key={slot.value}
+                    type="button"
+                    disabled={disabled || isTaken}
+                    aria-pressed={isSelected}
+                    onClick={() => onPatch({ time: slot.value })}
+                    className={`flex flex-col items-center rounded-xl border px-4 py-2 transition ${
+                      isTaken
+                        ? "cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400"
+                        : isSelected
+                          ? "border-emerald-700 bg-emerald-700 text-white shadow-sm"
+                          : "border-emerald-300 bg-white text-emerald-900 hover:border-emerald-500 hover:bg-emerald-50"
+                    }`}
+                  >
+                    <span className="text-sm font-semibold">{slot.label}</span>
+                    <span
+                      className={`text-[11px] font-medium ${
+                        isTaken
+                          ? "text-rose-500/90"
+                          : isSelected
+                            ? "text-emerald-100"
+                            : "text-emerald-700"
+                      }`}
+                    >
+                      {isTaken ? "Ocupado" : "Disponible"}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          {errors.date && (
+            <p className="text-xs text-rose-600">{errors.date}</p>
+          )}
+          {errors.time && (
+            <p className="text-xs text-rose-600">{errors.time}</p>
+          )}
         </div>
       </div>
     </div>
@@ -324,6 +799,8 @@ export default function RequestForm({
   onLookupCdhf,
   onUpdateCdhf,
   onCancelCdhf,
+  bookedAppointments = [],
+  blockedDates = [],
 }: Props) {
   const [activeTab, setActiveTab] = useState("cdhf");
 
@@ -353,29 +830,80 @@ export default function RequestForm({
   const [cancelLoading, setCancelLoading] = useState(false);
   const [cancelError, setCancelError] = useState<string | null>(null);
 
-  const setCdhfField = (key: keyof CdhfForm, value: string | boolean) => {
-    setCdhfForm((prev) => ({ ...prev, [key]: value }));
+  // Appointments created/updated in this browser session (keeps occupancy fresh
+  // even for anonymous visitors who cannot SELECT cdhf_appointments via RLS).
+  const [localBookedAppointments, setLocalBookedAppointments] = useState<
+    CdhfAppointment[]
+  >([]);
+
+  const upsertLocalBooked = (row: CdhfAppointment) => {
+    setLocalBookedAppointments((prev) => [
+      ...prev.filter((item) => item.id !== row.id),
+      row,
+    ]);
+  };
+
+  const knownAppointments = useMemo(() => {
+    const byId = new Map<string, CdhfAppointment>();
+    for (const item of bookedAppointments) byId.set(item.id, item);
+    for (const item of managedAppointments) byId.set(item.id, item);
+    for (const item of localBookedAppointments) byId.set(item.id, item);
+    return Array.from(byId.values());
+  }, [bookedAppointments, managedAppointments, localBookedAppointments]);
+
+  const blockedDateSet = useMemo(
+    () =>
+      new Set(
+        blockedDates
+          .filter((item) => item.scope === "cdhf" || item.scope === "both")
+          .map((item) => item.date)
+      ),
+    [blockedDates]
+  );
+
+  const findDateTimeErrors = (
+    form: CdhfForm,
+    excludeId?: string
+  ): FormErrors => {
+    const extra: FormErrors = {};
+    if (!form.date || !form.time) return extra;
+    if (blockedDateSet.has(form.date)) {
+      extra.date = "La fecha seleccionada está bloqueada. Elija otra fecha.";
+    } else {
+      const occupied = getBookedCdhfSlotKeys(knownAppointments, excludeId);
+      if (occupied.has(cdhfSlotKey(form.date, form.time))) {
+        extra.time = "Ese horario ya está reservado (Ocupado). Elija otro horario.";
+      }
+    }
+    return extra;
+  };
+
+  const patchCdhfForm = (patch: Partial<CdhfForm>) => {
+    setCdhfForm((prev) => ({ ...prev, ...patch }));
     setCdhfErrors((prev) => {
-      if (!prev[key]) return prev;
       const next = { ...prev };
-      delete next[key];
+      for (const key of Object.keys(patch)) delete next[key];
+      if ("date" in patch) delete next.time;
       return next;
     });
   };
 
-  const setManageField = (key: keyof CdhfForm, value: string | boolean) => {
-    setManageForm((prev) => ({ ...prev, [key]: value }));
+  const patchManageForm = (patch: Partial<CdhfForm>) => {
+    setManageForm((prev) => ({ ...prev, ...patch }));
     setManageErrors((prev) => {
-      if (!prev[key]) return prev;
       const next = { ...prev };
-      delete next[key];
+      for (const key of Object.keys(patch)) delete next[key];
+      if ("date" in patch) delete next.time;
       return next;
     });
   };
 
   const handleCdhfSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const errors = validateCdhfForm(cdhfForm);
+    const errors = {
+      ...validateCdhfForm(cdhfForm),
+      ...findDateTimeErrors(cdhfForm),
+    };
     setCdhfErrors(errors);
     if (Object.keys(errors).length > 0) return;
 
@@ -384,20 +912,12 @@ export default function RequestForm({
     setCreatedCdhf(null);
 
     try {
-      const result = await onCreateCdhf({
-        date: cdhfForm.date,
-        time: cdhfForm.time,
-        modality: cdhfForm.modality,
-        full_name: cdhfForm.full_name.trim(),
-        phone: cdhfForm.phone.trim(),
-        has_lds_account: cdhfForm.has_lds_account,
-        calling: cdhfForm.calling.trim(),
-        people_count: Number(cdhfForm.people_count),
-      });
+      const result = await onCreateCdhf(buildCdhfPayload(cdhfForm));
 
       if (result.error || !result.data) {
         setCdhfError(result.error ?? "No se pudo registrar la solicitud.");
       } else {
+        upsertLocalBooked(result.data);
         setCreatedCdhf(result.data);
         setCdhfForm(emptyCdhfForm);
         setCdhfErrors({});
@@ -500,7 +1020,10 @@ export default function RequestForm({
     );
     if (!appointment) return;
 
-    const errors = validateCdhfForm(manageForm);
+    const errors = {
+      ...validateCdhfForm(manageForm),
+      ...findDateTimeErrors(manageForm, appointment.id),
+    };
     setManageErrors(errors);
     if (Object.keys(errors).length > 0) return;
 
@@ -509,22 +1032,18 @@ export default function RequestForm({
     setUpdateSuccess(null);
 
     try {
-      const result = await onUpdateCdhf(appointment.id, appointment.phone, {
-        date: manageForm.date,
-        time: manageForm.time,
-        modality: manageForm.modality,
-        full_name: manageForm.full_name.trim(),
-        phone: manageForm.phone.trim(),
-        has_lds_account: manageForm.has_lds_account,
-        calling: manageForm.calling.trim(),
-        people_count: Number(manageForm.people_count),
-      });
+      const result = await onUpdateCdhf(
+        appointment.id,
+        appointment.phone,
+        buildCdhfPayload(manageForm)
+      );
 
       if (result.error || !result.data) {
         setUpdateError(result.error ?? "No se pudo actualizar la cita.");
       } else {
         const phoneChanged =
           result.data.phone.trim() !== appointment.phone.trim();
+        upsertLocalBooked(result.data);
         applyManagedUpdate(result.data);
         setEditingId(null);
         setManageErrors({});
@@ -568,6 +1087,7 @@ export default function RequestForm({
       if (result.error || !result.data) {
         setCancelError(result.error ?? "No se pudo cancelar la cita.");
       } else {
+        upsertLocalBooked(result.data);
         applyManagedUpdate(result.data);
         setCancellingId(null);
         setCancelReason("");
@@ -647,13 +1167,13 @@ export default function RequestForm({
                     <p>
                       <span className="text-slate-500">Llamamiento: </span>
                       <strong className="text-slate-800">
-                        {createdCdhf.calling}
+                        {getAppointmentCallingLabel(createdCdhf)}
                       </strong>
                     </p>
                     <p>
                       <span className="text-slate-500">Cuenta LDS: </span>
                       <strong className="text-slate-800">
-                        {createdCdhf.has_lds_account ? "Sí" : "No"}
+                        {getAppointmentLdsLabel(createdCdhf)}
                       </strong>
                     </p>
                   </div>
@@ -712,7 +1232,9 @@ export default function RequestForm({
                     form={cdhfForm}
                     errors={cdhfErrors}
                     disabled={cdhfSubmitting}
-                    onChange={setCdhfField}
+                    onPatch={patchCdhfForm}
+                    knownAppointments={knownAppointments}
+                    blockedDates={blockedDates}
                   />
 
                   <ErrorMessage message={cdhfError} />
@@ -895,13 +1417,13 @@ export default function RequestForm({
                           <p>
                             <span className="text-slate-500">Llamamiento: </span>
                             <span className="font-medium text-slate-800">
-                              {appointment.calling}
+                              {getAppointmentCallingLabel(appointment)}
                             </span>
                           </p>
                           <p>
                             <span className="text-slate-500">Cuenta LDS: </span>
                             <span className="font-medium text-slate-800">
-                              {appointment.has_lds_account ? "Sí" : "No"}
+                              {getAppointmentLdsLabel(appointment)}
                             </span>
                           </p>
                         </div>
@@ -958,7 +1480,10 @@ export default function RequestForm({
                                 form={manageForm}
                                 errors={manageErrors}
                                 disabled={updateLoading}
-                                onChange={setManageField}
+                                onPatch={patchManageForm}
+                                knownAppointments={knownAppointments}
+                                blockedDates={blockedDates}
+                                excludeAppointmentId={appointment.id}
                               />
                               <ErrorMessage message={updateError} />
                               <div className="flex flex-wrap gap-2">
