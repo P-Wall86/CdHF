@@ -26,6 +26,11 @@ import type {
 } from "@/types/database";
 import { profileRoleLabels } from "@/utils/roles";
 import { formatDateDMY } from "@/utils/dates";
+import ItinerantRequestForm from "@/components/ItinerantRequestForm";
+import type {
+  ItinerantAppointmentInput,
+  ItinerantAppointmentsResult,
+} from "@/hooks/useItinerantAppointments";
 
 interface Props {
   profile: Profile | null;
@@ -33,7 +38,14 @@ interface Props {
   appointments: ItinerantAppointment[];
   loading?: boolean;
   onRefresh: () => Promise<unknown>;
-  onNewRequest: () => void;
+  onCreateItinerant?: (
+    input: ItinerantAppointmentInput
+  ) => Promise<ItinerantAppointmentsResult<ItinerantAppointment>>;
+  onFetchTakenItinerantDates?: (
+    fromDate?: string,
+    toDate?: string
+  ) => Promise<ItinerantAppointmentsResult<string[]>>;
+  canRequestItinerant?: boolean;
   onLogout: () => Promise<void> | void;
 }
 
@@ -55,11 +67,15 @@ export default function ItinerantPanel({
   appointments,
   loading = false,
   onRefresh,
-  onNewRequest,
+  onCreateItinerant,
+  onFetchTakenItinerantDates,
+  canRequestItinerant = false,
   onLogout,
 }: Props) {
   const [refreshing, setRefreshing] = useState(false);
   const [logoutLoading, setLogoutLoading] = useState(false);
+  const [takenRefreshKey, setTakenRefreshKey] = useState(0);
+  const isAdmin = role === "admin";
   const confirmedCount = appointments.filter(
     (appt) => appt.status === "confirmed"
   ).length;
@@ -69,10 +85,24 @@ export default function ItinerantPanel({
 
   const handleRefresh = async () => {
     setRefreshing(true);
+    setTakenRefreshKey((prev) => prev + 1);
     try {
       await onRefresh();
     } finally {
       setRefreshing(false);
+    }
+  };
+
+  const handleNewRequest = () => {
+    const section = document.getElementById("itinerant-request-section");
+    if (section) {
+      section.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+    const firstInput = document.getElementById(
+      "itinerant-full-name"
+    ) as HTMLInputElement | null;
+    if (firstInput) {
+      window.setTimeout(() => firstInput.focus(), 250);
     }
   };
 
@@ -112,7 +142,7 @@ export default function ItinerantPanel({
           <Button
             type="button"
             className="gap-2 bg-emerald-700 hover:bg-emerald-800"
-            onClick={onNewRequest}
+            onClick={handleNewRequest}
           >
             <Plus className="h-4 w-4" />
             Nueva solicitud
@@ -137,11 +167,22 @@ export default function ItinerantPanel({
       <div className="flex items-start gap-2.5 rounded-xl border border-teal-200 bg-teal-50 px-4 py-3 text-sm text-teal-900">
         <Info className="mt-0.5 h-4 w-4 shrink-0 text-teal-700" />
         <p>
-          Las solicitudes quedan <strong>pendientes</strong> hasta que la
-          administración las apruebe. La confirmación, el rechazo y la
-          cancelación son gestionados exclusivamente por administración.
+          {isAdmin
+            ? "Desde aquí puede consultar las fechas ocupadas y registrar solicitudes itinerantes. La confirmación y cancelación de turnos se gestionan en la pestaña «Administración»."
+            : "Las solicitudes quedan pendientes hasta que la administración las apruebe. La confirmación, el rechazo y la cancelación son gestionados exclusivamente por administración."}
         </p>
       </div>
+
+      {canRequestItinerant && (
+        <ItinerantRequestForm
+          onCreateItinerant={onCreateItinerant}
+          onFetchTakenItinerantDates={onFetchTakenItinerantDates}
+          canRequestItinerant={canRequestItinerant}
+          isAdmin={isAdmin}
+          defaultUnit={profile?.unit ?? ""}
+          refreshSignal={takenRefreshKey}
+        />
+      )}
 
       <Card className="rounded-2xl border-slate-200 bg-white shadow-md">
         <CardHeader className="border-b border-slate-100">
@@ -149,12 +190,16 @@ export default function ItinerantPanel({
             <div>
               <CardTitle className="flex items-center gap-2 font-serif text-xl text-emerald-900">
                 <CalendarClock className="h-5 w-5 text-emerald-700" />
-                Turnos itinerantes de la unidad
+                {isAdmin
+                  ? "Turnos itinerantes"
+                  : "Turnos itinerantes de la unidad"}
               </CardTitle>
               <CardDescription>
-                {profile?.unit
-                  ? `Turnos itinerantes registrados para ${profile.unit} (pendientes, confirmados y cancelados).`
-                  : "Turnos itinerantes disponibles según sus permisos (pendientes, confirmados y cancelados)."}
+                {isAdmin
+                  ? "Turnos itinerantes registrados del período seleccionado (pendientes, confirmados y cancelados)."
+                  : profile?.unit
+                    ? `Turnos itinerantes registrados para ${profile.unit} (pendientes, confirmados y cancelados).`
+                    : "Turnos itinerantes disponibles según sus permisos (pendientes, confirmados y cancelados)."}
               </CardDescription>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -206,7 +251,7 @@ export default function ItinerantPanel({
                 type="button"
                 size="sm"
                 className="mt-1 gap-2 bg-emerald-700 hover:bg-emerald-800"
-                onClick={onNewRequest}
+                onClick={handleNewRequest}
               >
                 <Plus className="h-4 w-4" />
                 Crear primera solicitud

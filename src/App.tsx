@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import {
@@ -88,10 +88,6 @@ function AgendaApp() {
   });
 
   const [tab, setTab] = useState("solicitar");
-  const [requestFormTab, setRequestFormTab] = useState<"cdhf" | "itinerant">(
-    "cdhf"
-  );
-  const [requestFormKey, setRequestFormKey] = useState(0);
 
   useEffect(() => {
     if (isAdmin) {
@@ -99,27 +95,23 @@ function AgendaApp() {
     }
   }, [isAdmin, refreshCdhfAppointments]);
 
-  // Non-admin itinerant roles land directly on the itinerant request form.
   const userId = user?.id ?? null;
+  const showItinerantTab = Boolean(user && canRequestItinerant);
+  const showAdminTab = !showItinerantTab || isAdmin;
+
+  // Consultant / THF leader roles land on the Itinerantes tab after signing in.
+  // Also leave the Itinerantes tab on sign-out so it is never left selected
+  // when the trigger is hidden.
+  const prevUserIdRef = useRef<string | null>(null);
   useEffect(() => {
-    if (userId && !isAdmin && canRequestItinerant) {
-      setRequestFormTab("itinerant");
-    } else if (!userId) {
-      setRequestFormTab("cdhf");
+    const prevUserId = prevUserIdRef.current;
+    prevUserIdRef.current = userId;
+    if (userId && userId !== prevUserId && !isAdmin && canRequestItinerant) {
+      setTab("itinerantes");
+    } else if (!userId && tab === "itinerantes") {
+      setTab("solicitar");
     }
-  }, [userId, isAdmin, canRequestItinerant]);
-
-  const handleNewItinerantRequest = () => {
-    setRequestFormTab("itinerant");
-    setRequestFormKey((prev) => prev + 1);
-    setTab("solicitar");
-  };
-
-  const secondTabLabel = isAdmin
-    ? "Administración"
-    : user && canRequestItinerant
-      ? "Turnos itinerantes"
-      : "Administración";
+  }, [userId, isAdmin, canRequestItinerant, tab]);
 
   if (authLoading) {
     return (
@@ -210,100 +202,107 @@ function AgendaApp() {
               <Sparkles className="h-4 w-4" />
               Solicitar cita
             </TabsTrigger>
-            <TabsTrigger
-              value="admin"
-              className="h-10 gap-2 rounded-lg px-5 text-sm font-semibold data-[state=active]:bg-emerald-700 data-[state=active]:text-white"
-            >
-              {user && !isAdmin && canRequestItinerant ? (
+            {showItinerantTab && (
+              <TabsTrigger
+                value="itinerantes"
+                className="h-10 gap-2 rounded-lg px-5 text-sm font-semibold data-[state=active]:bg-emerald-700 data-[state=active]:text-white"
+              >
                 <CalendarClock className="h-4 w-4" />
-              ) : (
-                <ClipboardList className="h-4 w-4" />
-              )}
-              {secondTabLabel}
-              {isAdmin && pendingCount > 0 && (
-                <span className="ml-1 rounded-full bg-amber-400 px-2 py-0.5 text-xs font-bold text-emerald-950">
-                  {pendingCount}
-                </span>
-              )}
-              {user && !isAdmin && canRequestItinerant && (
-                <span className="rounded-full bg-white/20 px-2 py-0.5 text-xs">
+                Itinerantes
+                <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-xs text-emerald-800">
                   {itinerantAppointments.length}
                 </span>
-              )}
-            </TabsTrigger>
+              </TabsTrigger>
+            )}
+            {showAdminTab && (
+              <TabsTrigger
+                value="admin"
+                className="h-10 gap-2 rounded-lg px-5 text-sm font-semibold data-[state=active]:bg-emerald-700 data-[state=active]:text-white"
+              >
+                <ClipboardList className="h-4 w-4" />
+                Administración
+                {isAdmin && pendingCount > 0 && (
+                  <span className="ml-1 rounded-full bg-amber-400 px-2 py-0.5 text-xs font-bold text-emerald-950">
+                    {pendingCount}
+                  </span>
+                )}
+              </TabsTrigger>
+            )}
           </TabsList>
 
           <TabsContent value="solicitar">
             <RequestForm
-              key={requestFormKey}
               onCreateCdhf={createCdhfAppointment}
               onLookupCdhf={lookupByPhone}
               onUpdateCdhf={updateByPhone}
               onCancelCdhf={cancelByPhone}
-              onCreateItinerant={createItinerantAppointment}
-              onFetchTakenItinerantDates={fetchTakenItinerantDates}
-              canRequestItinerant={canRequestItinerant}
-              isAdmin={isAdmin}
-              initialTab={requestFormTab}
             />
           </TabsContent>
 
-          <TabsContent value="admin">
-            {isAdmin ? (
-              <AdminPanel
-                cdhfAppointments={cdhfAppointments}
-                itinerantAppointments={itinerantAppointments}
-                activeMonth={cdhfActiveMonth}
-                setActiveMonth={handleMonthChange}
-                loading={cdhfLoading || itinerantLoading}
-                onUpdateCdhf={updateCdhfAppointment}
-                onCancelCdhf={cancelCdhfAppointment}
-                onUpdateItinerant={updateItinerantAppointment}
-                onCancelItinerant={cancelItinerantAppointment}
-                onLogout={async () => {
-                  await signOut();
-                }}
-                isAdmin={isAdmin}
-                onCreateUser={createManagedUser}
-              />
-            ) : user && canRequestItinerant ? (
+          {showItinerantTab && (
+            <TabsContent value="itinerantes">
               <ItinerantPanel
                 profile={profile}
                 role={role}
                 appointments={itinerantAppointments}
                 loading={itinerantLoading}
                 onRefresh={refreshItinerantAppointments}
-                onNewRequest={handleNewItinerantRequest}
+                onCreateItinerant={createItinerantAppointment}
+                onFetchTakenItinerantDates={fetchTakenItinerantDates}
+                canRequestItinerant={canRequestItinerant}
                 onLogout={async () => {
                   await signOut();
                 }}
               />
-            ) : user ? (
-              <div className="mx-auto max-w-md rounded-2xl border border-emerald-900/10 bg-white p-8 text-center shadow-md">
-                <h2 className="font-serif text-xl font-bold text-emerald-900">
-                  Acceso restringido
-                </h2>
-                <p className="mt-2 text-sm text-slate-600">
-                  {profile?.full_name
-                    ? `La cuenta de ${profile.full_name} no tiene permisos de administración.`
-                    : "Su cuenta no tiene permisos de administración."}
-                </p>
-                <p className="mt-1 text-xs text-slate-400">
-                  Rol actual: {role ? profileRoleLabels[role] : "Sin rol"}
-                </p>
-                <Button
-                  variant="outline"
-                  className="mt-5 gap-2 border-rose-300 text-rose-700 hover:bg-rose-50"
-                  onClick={() => void signOut()}
-                >
-                  <LogOut className="h-4 w-4" />
-                  Cerrar sesión
-                </Button>
-              </div>
-            ) : (
-              <AdminLogin onSignIn={signIn} />
-            )}
-          </TabsContent>
+            </TabsContent>
+          )}
+
+          {showAdminTab && (
+            <TabsContent value="admin">
+              {isAdmin ? (
+                <AdminPanel
+                  cdhfAppointments={cdhfAppointments}
+                  itinerantAppointments={itinerantAppointments}
+                  activeMonth={cdhfActiveMonth}
+                  setActiveMonth={handleMonthChange}
+                  loading={cdhfLoading || itinerantLoading}
+                  onUpdateCdhf={updateCdhfAppointment}
+                  onCancelCdhf={cancelCdhfAppointment}
+                  onUpdateItinerant={updateItinerantAppointment}
+                  onCancelItinerant={cancelItinerantAppointment}
+                  onLogout={async () => {
+                    await signOut();
+                  }}
+                  isAdmin={isAdmin}
+                  onCreateUser={createManagedUser}
+                />
+              ) : user ? (
+                <div className="mx-auto max-w-md rounded-2xl border border-emerald-900/10 bg-white p-8 text-center shadow-md">
+                  <h2 className="font-serif text-xl font-bold text-emerald-900">
+                    Acceso restringido
+                  </h2>
+                  <p className="mt-2 text-sm text-slate-600">
+                    {profile?.full_name
+                      ? `La cuenta de ${profile.full_name} no tiene permisos de administración.`
+                      : "Su cuenta no tiene permisos de administración."}
+                  </p>
+                  <p className="mt-1 text-xs text-slate-400">
+                    Rol actual: {role ? profileRoleLabels[role] : "Sin rol"}
+                  </p>
+                  <Button
+                    variant="outline"
+                    className="mt-5 gap-2 border-rose-300 text-rose-700 hover:bg-rose-50"
+                    onClick={() => void signOut()}
+                  >
+                    <LogOut className="h-4 w-4" />
+                    Cerrar sesión
+                  </Button>
+                </div>
+              ) : (
+                <AdminLogin onSignIn={signIn} />
+              )}
+            </TabsContent>
+          )}
         </Tabs>
       </main>
 
