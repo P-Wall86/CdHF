@@ -11,6 +11,13 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
   AlertCircle,
   CheckCircle2,
   Loader2,
@@ -20,6 +27,13 @@ import type {
   AuthActionResult,
   CreateManagedUserInput,
 } from "@/hooks/useAuth";
+import type { ProfileRole } from "@/types/database";
+import {
+  assignableProfileRoles,
+  isValidProfileRole,
+  profileRoleLabels,
+} from "@/utils/roles";
+import { isValidUsernameInput } from "@/utils/auth";
 
 interface Props {
   open: boolean;
@@ -32,19 +46,21 @@ export default function CreateUserDialog({
   onOpenChange,
   onCreateUser,
 }: Props) {
-  const [email, setEmail] = useState("");
+  const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [fullName, setFullName] = useState("");
   const [unit, setUnit] = useState("");
+  const [role, setRole] = useState<ProfileRole>("thf_leader");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
   const clearFields = () => {
-    setEmail("");
+    setUsername("");
     setPassword("");
     setFullName("");
     setUnit("");
+    setRole("thf_leader");
   };
 
   const handleOpenChange = (nextOpen: boolean) => {
@@ -60,17 +76,29 @@ export default function CreateUserDialog({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    const normalizedEmail = email.trim();
+    const normalizedUsername = username.trim();
     const normalizedName = fullName.trim();
     const normalizedUnit = unit.trim();
 
-    if (!normalizedEmail || !password || !normalizedName) {
-      setError("Complete el correo, la contraseña y el nombre completo.");
+    if (!normalizedUsername || !password || !normalizedName) {
+      setError("Complete el usuario, la contraseña y el nombre completo.");
+      setSuccess(null);
+      return;
+    }
+    if (!isValidUsernameInput(normalizedUsername)) {
+      setError(
+        "El usuario solo puede contener letras, números, puntos, guiones bajos o guiones (o ser un correo electrónico válido)."
+      );
       setSuccess(null);
       return;
     }
     if (password.length < 6) {
       setError("La contraseña debe tener al menos 6 caracteres.");
+      setSuccess(null);
+      return;
+    }
+    if (!isValidProfileRole(role)) {
+      setError("Seleccione un rol válido.");
       setSuccess(null);
       return;
     }
@@ -81,10 +109,11 @@ export default function CreateUserDialog({
 
     try {
       const result = await onCreateUser({
-        email: normalizedEmail,
+        username: normalizedUsername,
         password,
         fullName: normalizedName,
         unit: normalizedUnit,
+        role,
       });
 
       if (result.error) {
@@ -109,24 +138,30 @@ export default function CreateUserDialog({
             Crear usuario
           </DialogTitle>
           <DialogDescription>
-            Cree una cuenta de administración. La cuenta podrá iniciar sesión
-            con el correo y la contraseña indicados.
+            Cree una cuenta para administración, consultor o líder T&HF. La
+            cuenta podrá iniciar sesión con el usuario y la contraseña
+            indicados.
           </DialogDescription>
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-2">
-            <Label htmlFor="create-user-email">Correo electrónico</Label>
+            <Label htmlFor="create-user-username">Usuario</Label>
             <Input
-              id="create-user-email"
-              type="email"
+              id="create-user-username"
+              type="text"
               autoComplete="off"
-              placeholder="correo@ejemplo.com"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
+              autoCapitalize="none"
+              spellCheck={false}
+              placeholder="Ej. consultorlanus"
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
               disabled={loading}
               required
             />
+            <p className="text-xs text-slate-500">
+              Letras, números, puntos, guiones o guiones bajos, sin espacios.
+            </p>
           </div>
 
           <div className="space-y-2">
@@ -168,6 +203,30 @@ export default function CreateUserDialog({
               onChange={(e) => setUnit(e.target.value)}
               disabled={loading}
             />
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="create-user-role">Rol</Label>
+            <Select
+              value={role}
+              onValueChange={(value) => setRole(value as ProfileRole)}
+              disabled={loading}
+            >
+              <SelectTrigger id="create-user-role">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {assignableProfileRoles.map((value) => (
+                  <SelectItem key={value} value={value}>
+                    {profileRoleLabels[value]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <p className="text-xs text-slate-500">
+              Consultores y líderes T&HF pueden solicitar turnos itinerantes;
+              solo administración puede aprobarlos y gestionar el sistema.
+            </p>
           </div>
 
           {error && (

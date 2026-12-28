@@ -21,7 +21,7 @@ interface Props {
 }
 
 export default function AdminLogin({ onSignIn }: Props) {
-  const [email, setEmail] = useState("");
+  const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -30,9 +30,9 @@ export default function AdminLogin({ onSignIn }: Props) {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    const normalizedEmail = email.trim();
-    if (!normalizedEmail) {
-      setError("Ingrese su correo electrónico.");
+    const normalizedUsername = username.trim();
+    if (!normalizedUsername) {
+      setError("Ingrese su usuario.");
       return;
     }
     if (!password) {
@@ -45,7 +45,7 @@ export default function AdminLogin({ onSignIn }: Props) {
     setSuccess(null);
 
     try {
-      const result = await onSignIn(normalizedEmail, password);
+      const result = await onSignIn(normalizedUsername, password);
       if (result.error) {
         setError(result.error);
       } else if (result.message) {
@@ -69,20 +69,22 @@ export default function AdminLogin({ onSignIn }: Props) {
             Acceso del sistema
           </CardTitle>
           <CardDescription>
-            Ingrese con su correo y contraseña para continuar.
+            Ingrese con su usuario y contraseña para continuar.
           </CardDescription>
         </CardHeader>
         <CardContent className="pt-6">
           <form onSubmit={handleSubmit} className="space-y-4">
             <div className="space-y-2">
-              <Label htmlFor="auth-email">Correo electrónico</Label>
+              <Label htmlFor="auth-username">Usuario</Label>
               <Input
-                id="auth-email"
-                type="email"
-                autoComplete="email"
-                placeholder="correo@ejemplo.com"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                id="auth-username"
+                type="text"
+                autoComplete="username"
+                autoCapitalize="none"
+                spellCheck={false}
+                placeholder="Ej. consultorlanus"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
                 disabled={loading}
                 required
               />
@@ -117,7 +119,7 @@ export default function AdminLogin({ onSignIn }: Props) {
             <Button
               type="submit"
               className="w-full gap-2 bg-emerald-700 hover:bg-emerald-800"
-              disabled={loading || !email.trim() || !password}
+              disabled={loading || !username.trim() || !password}
             >
               {loading ? (
                 <>

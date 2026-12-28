@@ -34,6 +34,7 @@ import {
   CheckCircle2,
   ClipboardList,
   Edit3,
+  History,
   Inbox,
   Loader2,
   LogOut,
@@ -60,7 +61,9 @@ import type {
   CreateManagedUserInput,
 } from "@/hooks/useAuth";
 import CreateUserDialog from "@/components/CreateUserDialog";
-import { currentMonthKey, monthLabel } from "@/utils/dates";
+import AuditHistory from "@/components/AuditHistory";
+import { useAuditLogs } from "@/hooks/useAuditLogs";
+import { currentMonthKey, formatDateDMY, monthLabel } from "@/utils/dates";
 
 interface Props {
   cdhfAppointments: CdhfAppointment[];
@@ -89,7 +92,7 @@ interface Props {
   onCreateUser: (input: CreateManagedUserInput) => Promise<AuthActionResult>;
 }
 
-type PanelTab = "cdhf" | "itinerant";
+type PanelTab = "cdhf" | "itinerant" | "historial";
 type StatusFilter = AppointmentStatus | "all";
 type AppointmentKind = "cdhf" | "itinerant";
 
@@ -240,6 +243,13 @@ export default function AdminPanel({
 
   const [createUserOpen, setCreateUserOpen] = useState(false);
   const [logoutLoading, setLogoutLoading] = useState(false);
+
+  const {
+    logs: auditLogs,
+    loading: auditLoading,
+    error: auditError,
+    refresh: refreshAuditLogs,
+  } = useAuditLogs(isAdmin);
 
   const months = useMemo(() => {
     const options = new Set<string>();
@@ -574,7 +584,7 @@ export default function AdminPanel({
             Cuenta LDS: {appointment.has_lds_account ? "Sí" : "No"}
           </p>
           <p className="text-sm font-medium text-emerald-800">
-            {appointment.date} · {formatTime(appointment.time)} hs
+            {formatDateDMY(appointment.date)} · {formatTime(appointment.time)} hs
           </p>
           {isCancelled && appointment.cancellation_reason && (
             <p className="text-xs italic text-rose-600">
@@ -646,11 +656,9 @@ export default function AdminPanel({
               · {appointment.calling}
             </span>
           </p>
-          <p className="text-sm text-slate-600">
-            {appointment.unit} · Tel: {appointment.phone}
-          </p>
+          <p className="text-sm text-slate-600">{appointment.unit}</p>
           <p className="text-sm font-medium text-emerald-800">
-            {appointment.date} · {formatTime(appointment.time)} hs
+            {formatDateDMY(appointment.date)} · {formatTime(appointment.time)} hs
           </p>
           {isCancelled && appointment.cancellation_reason && (
             <p className="text-xs italic text-rose-600">
@@ -771,68 +779,78 @@ export default function AdminPanel({
             <div>
               <CardTitle className="flex items-center gap-2 font-serif text-xl text-emerald-900">
                 <ClipboardList className="h-5 w-5 text-emerald-700" />
-                Solicitudes de citas
+                {activeTab === "historial"
+                  ? "Historial y actividad"
+                  : "Solicitudes de citas"}
               </CardTitle>
               <CardDescription>
-                Gestione las citas CdHF y los turnos itinerantes de{" "}
-                {monthLabel(activeMonth)}.
+                {activeTab === "historial"
+                  ? "Consulte el registro de acciones del sistema."
+                  : `Gestione las citas CdHF y los turnos itinerantes de ${monthLabel(activeMonth)}.`}
               </CardDescription>
             </div>
-            <div className="space-y-1 lg:min-w-52">
-              <Label
-                htmlFor="active-month"
-                className="text-xs font-semibold uppercase tracking-wide text-slate-500"
+            {activeTab !== "historial" && (
+              <div className="space-y-1 lg:min-w-52">
+                <Label
+                  htmlFor="active-month"
+                  className="text-xs font-semibold uppercase tracking-wide text-slate-500"
+                >
+                  Mes activo
+                </Label>
+                <Select value={activeMonth} onValueChange={setActiveMonth}>
+                  <SelectTrigger id="active-month">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {months.map((month) => (
+                      <SelectItem key={month} value={month}>
+                        {monthLabel(month)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
+          </div>
+
+          {activeTab !== "historial" && (
+            <div className="mt-4 flex flex-col gap-3 sm:flex-row">
+              <div className="relative flex-1">
+                <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <Input
+                  placeholder="Buscar por nombre, llamamiento, teléfono..."
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  className="pl-9"
+                />
+              </div>
+              <Select
+                value={statusFilter}
+                onValueChange={(value) =>
+                  setStatusFilter(value as StatusFilter)
+                }
               >
-                Mes activo
-              </Label>
-              <Select value={activeMonth} onValueChange={setActiveMonth}>
-                <SelectTrigger id="active-month">
+                <SelectTrigger className="sm:w-44">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {months.map((month) => (
-                    <SelectItem key={month} value={month}>
-                      {monthLabel(month)}
-                    </SelectItem>
-                  ))}
+                  <SelectItem value="all">Todas</SelectItem>
+                  <SelectItem value="pending">Pendientes</SelectItem>
+                  <SelectItem value="confirmed">Confirmadas</SelectItem>
+                  <SelectItem value="cancelled">Canceladas</SelectItem>
                 </SelectContent>
               </Select>
             </div>
-          </div>
-
-          <div className="mt-4 flex flex-col gap-3 sm:flex-row">
-            <div className="relative flex-1">
-              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-              <Input
-                placeholder="Buscar por nombre, llamamiento, teléfono..."
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                className="pl-9"
-              />
-            </div>
-            <Select
-              value={statusFilter}
-              onValueChange={(value) =>
-                setStatusFilter(value as StatusFilter)
-              }
-            >
-              <SelectTrigger className="sm:w-44">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">Todas</SelectItem>
-                <SelectItem value="pending">Pendientes</SelectItem>
-                <SelectItem value="confirmed">Confirmadas</SelectItem>
-                <SelectItem value="cancelled">Canceladas</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
+          )}
         </CardHeader>
 
         <CardContent className="pt-6">
           <Tabs
             value={activeTab}
-            onValueChange={(value) => setActiveTab(value as PanelTab)}
+            onValueChange={(value) => {
+              setActiveTab(value as PanelTab);
+              if (value === "historial") void refreshAuditLogs();
+            }}
           >
             <TabsList className="mb-5 h-auto flex-wrap justify-start gap-1 rounded-xl bg-slate-100 p-1">
               <TabsTrigger
@@ -855,6 +873,15 @@ export default function AdminPanel({
                   {itinerantAppointments.length}
                 </span>
               </TabsTrigger>
+              {isAdmin && (
+                <TabsTrigger
+                  value="historial"
+                  className="h-10 gap-2 rounded-lg px-4 text-sm font-semibold data-[state=active]:bg-emerald-700 data-[state=active]:text-white"
+                >
+                  <History className="h-4 w-4" />
+                  Historial
+                </TabsTrigger>
+              )}
             </TabsList>
 
             <TabsContent value="cdhf" className="space-y-4">
@@ -884,6 +911,17 @@ export default function AdminPanel({
                 filteredItinerant.map(renderItinerantRow)
               )}
             </TabsContent>
+
+            {isAdmin && (
+              <TabsContent value="historial">
+                <AuditHistory
+                  logs={auditLogs}
+                  loading={auditLoading}
+                  error={auditError}
+                  onRefresh={refreshAuditLogs}
+                />
+              </TabsContent>
+            )}
           </Tabs>
         </CardContent>
       </Card>

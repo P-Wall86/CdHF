@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   Card,
   CardContent,
@@ -49,6 +49,7 @@ import type {
   ItinerantAppointmentInput,
   ItinerantAppointmentsResult,
 } from "@/hooks/useItinerantAppointments";
+import { formatDateDMY, getUpcomingSaturdays } from "@/utils/dates";
 
 interface Props {
   onCreateCdhf: (
@@ -70,8 +71,13 @@ interface Props {
   onCreateItinerant?: (
     input: ItinerantAppointmentInput
   ) => Promise<ItinerantAppointmentsResult<ItinerantAppointment>>;
-  isThfLeader?: boolean;
+  onFetchTakenItinerantDates?: (
+    fromDate?: string,
+    toDate?: string
+  ) => Promise<ItinerantAppointmentsResult<string[]>>;
+  canRequestItinerant?: boolean;
   isAdmin?: boolean;
+  initialTab?: string;
 }
 
 interface CdhfForm {
@@ -164,7 +170,7 @@ function buildWhatsAppReceiptUrl(appointment: CdhfAppointment): string {
   const text = [
     "Comprobante de solicitud de cita CdHF",
     `Nombre: ${appointment.full_name}`,
-    `Día: ${appointment.date}`,
+    `Día: ${formatDateDMY(appointment.date)}`,
     `Hora: ${formatTime(appointment.time)} hs`,
     `Modalidad: ${modalityLabels[appointment.modality]}`,
     "Centro de Historia Familiar · Estaca Posadas",
@@ -366,10 +372,16 @@ export default function RequestForm({
   onUpdateCdhf,
   onCancelCdhf,
   onCreateItinerant,
-  isThfLeader = false,
+  onFetchTakenItinerantDates,
+  canRequestItinerant = false,
   isAdmin = false,
+  initialTab = "cdhf",
 }: Props) {
-  const [activeTab, setActiveTab] = useState("cdhf");
+  const [activeTab, setActiveTab] = useState(initialTab);
+
+  useEffect(() => {
+    if (initialTab) setActiveTab(initialTab);
+  }, [initialTab]);
 
   // Public CdHF request
   const [cdhfForm, setCdhfForm] = useState<CdhfForm>(emptyCdhfForm);
@@ -404,6 +416,33 @@ export default function RequestForm({
   const [itinerantSubmitting, setItinerantSubmitting] = useState(false);
   const [itinerantError, setItinerantError] = useState<string | null>(null);
   const [itinerantSuccess, setItinerantSuccess] = useState<string | null>(null);
+  const [takenItinerantDates, setTakenItinerantDates] = useState<string[]>([]);
+  const [takenDatesLoading, setTakenDatesLoading] = useState(false);
+  const [upcomingSaturdays] = useState(() => getUpcomingSaturdays(12));
+
+  const canSubmitItinerant =
+    Boolean(onCreateItinerant) && (canRequestItinerant || isAdmin);
+
+  const refreshTakenItinerantDates = useCallback(async (): Promise<
+    string[] | null
+  > => {
+    if (!onFetchTakenItinerantDates) return null;
+    setTakenDatesLoading(true);
+    try {
+      const result = await onFetchTakenItinerantDates();
+      if (result.error || !result.data) return null;
+      setTakenItinerantDates(result.data);
+      return result.data;
+    } finally {
+      setTakenDatesLoading(false);
+    }
+  }, [onFetchTakenItinerantDates]);
+
+  useEffect(() => {
+    if (activeTab === "itinerant" && canSubmitItinerant) {
+      void refreshTakenItinerantDates();
+    }
+  }, [activeTab, canSubmitItinerant, refreshTakenItinerantDates]);
 
   const setCdhfField = (key: keyof CdhfForm, value: string | boolean) => {
     setCdhfForm((prev) => ({ ...prev, [key]: value }));
@@ -433,6 +472,16 @@ export default function RequestForm({
       delete next[key];
       return next;
     });
+  };
+
+  const handleItinerantDateChange = (value: string) => {
+    setItinerantField("date", value);
+    if (value && takenItinerantDates.includes(value)) {
+      setItinerantErrors((prev) => ({
+        ...prev,
+        date: `La fecha ${formatDateDMY(value)} ya tiene un turno itinerante asignado. Seleccione otra fecha.`,
+      }));
+    }
   };
 
   const handleCdhfSubmit = async (e: React.FormEvent) => {
@@ -642,14 +691,14 @@ export default function RequestForm({
     }
   };
 
-  const canRequestItinerant = Boolean(onCreateItinerant) &&
-    (isThfLeader || isAdmin);
-
   const handleItinerantSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!onCreateItinerant || !canRequestItinerant) return;
+    if (!onCreateItinerant || !canSubmitItinerant) return;
 
     const errors = validateItinerantForm(itinerantForm);
+    if (!errors.date && takenItinerantDates.includes(itinerantForm.date)) {
+      errors.date = `La fecha ${formatDateDMY(itinerantForm.date)} no está disponible porque ya tiene un turno itinerante activo.`;
+    }
     setItinerantErrors(errors);
     if (Object.keys(errors).length > 0) return;
 
@@ -658,6 +707,20 @@ export default function RequestForm({
     setItinerantSuccess(null);
 
     try {
+      // Live re-check right before submitting against active appointments.
+      const freshTaken = await refreshTakenItinerantDates();
+      const effectiveTaken = freshTaken ?? takenItinerantDates;
+      if (effectiveTaken.includes(itinerantForm.date)) {
+        setItinerantErrors({
+          ...errors,
+          date: `La fecha ${formatDateDMY(itinerantForm.date)} ya está reservada. Elija otro día.`,
+        });
+        setItinerantError(
+          `Ya existe un turno itinerante activo para la fecha ${formatDateDMY(itinerantForm.date)}. Por favor seleccione otra fecha disponible.`
+        );
+        return;
+      }
+
       const result = await onCreateItinerant({
         date: itinerantForm.date,
         time: itinerantForm.time,
@@ -671,12 +734,14 @@ export default function RequestForm({
         setItinerantError(
           result.error ?? "No se pudo solicitar el turno itinerante."
         );
+        void refreshTakenItinerantDates();
       } else {
         setItinerantSuccess(
-          `Solicitud registrada para ${result.data.full_name} el ${result.data.date} a las ${result.data.time}. Estado: Pendiente.`
+          `Solicitud registrada para ${result.data.full_name} el ${formatDateDMY(result.data.date)} a las ${formatTime(result.data.time)}. Estado: Pendiente.`
         );
         setItinerantForm(emptyItinerantForm);
         setItinerantErrors({});
+        void refreshTakenItinerantDates();
       }
     } catch {
       setItinerantError("Ocurrió un error inesperado. Intente nuevamente.");
@@ -734,15 +799,9 @@ export default function RequestForm({
                       </strong>
                     </p>
                     <p>
-                      <span className="text-slate-500">Teléfono: </span>
-                      <strong className="text-slate-800">
-                        {createdCdhf.phone}
-                      </strong>
-                    </p>
-                    <p>
                       <span className="text-slate-500">Día: </span>
                       <strong className="text-slate-800">
-                        {createdCdhf.date}
+                        {formatDateDMY(createdCdhf.date)}
                       </strong>
                     </p>
                     <p>
@@ -1001,7 +1060,7 @@ export default function RequestForm({
                         <div className="flex flex-wrap items-start justify-between gap-2">
                           <div>
                             <CardTitle className="font-serif text-xl text-emerald-900">
-                              {appointment.date} ·{" "}
+                              {formatDateDMY(appointment.date)} ·{" "}
                               {formatTime(appointment.time)} hs
                             </CardTitle>
                             <CardDescription className="mt-1">
@@ -1026,15 +1085,9 @@ export default function RequestForm({
                             </span>
                           </p>
                           <p>
-                            <span className="text-slate-500">Teléfono: </span>
-                            <span className="font-medium text-slate-800">
-                              {appointment.phone}
-                            </span>
-                          </p>
-                          <p>
                             <span className="text-slate-500">Fecha: </span>
                             <span className="font-medium text-slate-800">
-                              {appointment.date}
+                              {formatDateDMY(appointment.date)}
                             </span>
                           </p>
                           <p>
@@ -1254,7 +1307,7 @@ export default function RequestForm({
       <TabsContent value="itinerant">
         <div className="grid gap-6 lg:grid-cols-3">
           <div className="space-y-6 lg:col-span-2">
-            {!isThfLeader && !isAdmin ? (
+            {!canSubmitItinerant ? (
               <Card className="rounded-2xl border-emerald-900/10 bg-white shadow-md">
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2 font-serif text-xl text-emerald-900">
@@ -1262,13 +1315,14 @@ export default function RequestForm({
                     Solicitud de turno itinerante
                   </CardTitle>
                   <CardDescription>
-                    Este tipo de turno está disponible para líderes T&HF.
+                    Este tipo de turno está disponible para consultores y
+                    líderes T&HF.
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-3 text-sm text-slate-600">
                   <p>
                     Para solicitar un turno itinerante debe iniciar sesión con
-                    una cuenta de líder T&HF. Diríjase a la pestaña{" "}
+                    una cuenta de consultor o líder T&HF. Diríjase a la pestaña{" "}
                     <strong className="text-emerald-800">«Administración»</strong>{" "}
                     para iniciar sesión. Si aún no tiene cuenta, solicítela a
                     la administración del Centro de Historia Familiar.
@@ -1375,24 +1429,91 @@ export default function RequestForm({
                       </div>
                     </div>
 
-                    <div className="grid gap-4 sm:grid-cols-2">
-                      <div className="space-y-2">
+                    <div className="space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
                         <Label htmlFor="itinerant-date">Día</Label>
-                        <Input
-                          id="itinerant-date"
-                          type="date"
-                          value={itinerantForm.date}
-                          onChange={(e) =>
-                            setItinerantField("date", e.target.value)
-                          }
-                          disabled={itinerantSubmitting}
-                        />
-                        {itinerantErrors.date && (
-                          <p className="text-xs text-rose-600">
-                            {itinerantErrors.date}
-                          </p>
+                        {takenDatesLoading && (
+                          <span className="flex items-center gap-1 text-xs text-slate-500">
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                            Verificando fechas disponibles...
+                          </span>
                         )}
                       </div>
+
+                      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
+                        {upcomingSaturdays.map((dateKey) => {
+                          const isTaken = takenItinerantDates.includes(dateKey);
+                          const isSelected = itinerantForm.date === dateKey;
+                          return (
+                            <button
+                              key={dateKey}
+                              type="button"
+                              disabled={isTaken || itinerantSubmitting}
+                              aria-pressed={isSelected}
+                              title={
+                                isTaken
+                                  ? "Fecha no disponible: ya tiene un turno itinerante"
+                                  : `Seleccionar ${formatDateDMY(dateKey)}`
+                              }
+                              onClick={() =>
+                                handleItinerantDateChange(dateKey)
+                              }
+                              className={`flex flex-col items-start rounded-xl border px-3 py-2 text-left transition ${
+                                isTaken
+                                  ? "cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400"
+                                  : isSelected
+                                    ? "border-emerald-700 bg-emerald-700 text-white shadow-sm"
+                                    : "border-emerald-200 bg-white text-emerald-900 hover:border-emerald-400 hover:bg-emerald-50"
+                              }`}
+                            >
+                              <span
+                                className={`text-sm font-semibold ${isTaken ? "line-through" : ""}`}
+                              >
+                                {formatDateDMY(dateKey)}
+                              </span>
+                              <span
+                                className={`text-[11px] font-medium ${
+                                  isTaken
+                                    ? "text-rose-500/90"
+                                    : isSelected
+                                      ? "text-emerald-100"
+                                      : "text-emerald-700"
+                                }`}
+                              >
+                                {isTaken ? "No disponible" : "Disponible"}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      <Input
+                        id="itinerant-date"
+                        type="date"
+                        value={itinerantForm.date}
+                        onChange={(e) =>
+                          handleItinerantDateChange(e.target.value)
+                        }
+                        disabled={itinerantSubmitting}
+                      />
+                      <p className="text-xs text-slate-500">
+                        Fecha seleccionada:{" "}
+                        <strong className="text-slate-700">
+                          {itinerantForm.date
+                            ? formatDateDMY(itinerantForm.date)
+                            : "ninguna"}
+                        </strong>
+                        . Un turno por día: las fechas ocupadas no se pueden
+                        seleccionar y las canceladas quedan libres nuevamente.
+                      </p>
+                      {itinerantErrors.date && (
+                        <p className="text-xs text-rose-600">
+                          {itinerantErrors.date}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="grid gap-4 sm:grid-cols-2">
                       <div className="space-y-2">
                         <Label htmlFor="itinerant-time">Hora</Label>
                         <Input
@@ -1458,7 +1579,8 @@ export default function RequestForm({
                   excepcionalmente los domingos).
                 </p>
                 <p>
-                  Solo los líderes T&HF pueden solicitar este tipo de turno.
+                  Los consultores y líderes T&HF pueden solicitar este tipo de
+                  turno. La administración es la encargada de confirmarlos.
                 </p>
               </CardContent>
             </Card>

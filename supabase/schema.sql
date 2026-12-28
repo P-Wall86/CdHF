@@ -7,7 +7,7 @@
 
 do $$
 begin
-  create type public.profile_role as enum ('admin', 'thf_leader');
+  create type public.profile_role as enum ('admin', 'consultant', 'thf_leader');
 exception
   when duplicate_object then null;
 end $$;
@@ -133,12 +133,34 @@ create table if not exists public.temple_trips (
   created_at timestamptz not null default now()
 );
 
+-- Append-only audit log: only admins can SELECT; writes come from server-side
+-- triggers and the quick-task Edge Function via public.write_audit_log.
+create table if not exists public.audit_logs (
+  id uuid primary key default gen_random_uuid(),
+  actor_user_id uuid references auth.users(id) on delete set null,
+  actor_email text,
+  actor_full_name text,
+  actor_role public.profile_role,
+  action text not null check (char_length(trim(action)) > 0),
+  target_entity text not null check (char_length(trim(target_entity)) > 0),
+  target_id uuid,
+  details jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now()
+);
+
 create index if not exists cdhf_appointments_date_idx on public.cdhf_appointments (date);
 create index if not exists cdhf_appointments_management_code_idx on public.cdhf_appointments (management_code);
 create index if not exists itinerant_appointments_date_idx on public.itinerant_appointments (date);
 create index if not exists itinerant_appointments_user_id_idx on public.itinerant_appointments (user_id);
+-- Itinerant same-day exclusivity: at most one active (non-cancelled) appointment per date.
+create unique index if not exists itinerant_appointments_active_date_unique
+  on public.itinerant_appointments (date)
+  where (status::text not in ('cancelled', 'rejected'));
 create index if not exists blocked_dates_date_idx on public.blocked_dates (date);
 create index if not exists temple_trips_date_idx on public.temple_trips (date);
+create index if not exists audit_logs_created_at_idx on public.audit_logs (created_at desc);
+create index if not exists audit_logs_actor_user_id_idx on public.audit_logs (actor_user_id, created_at desc);
+create index if not exists audit_logs_target_idx on public.audit_logs (target_entity, target_id);
 
 -- Auto-create a profile row (as thf_leader) when a user signs up.
 create or replace function public.handle_new_user()
@@ -198,6 +220,244 @@ as $$
       and role = 'thf_leader'
   );
 $$;
+
+-- consultant and thf_leader share the same itinerant-request permissions.
+create or replace function public.can_request_itinerant()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1
+    from public.profiles
+    where id = auth.uid()
+      and role::text in ('thf_leader', 'consultant')
+  );
+$$;
+
+-- Returns only dates of active itinerant appointments (no personal data) so the
+-- UI can disable taken dates regardless of per-row unit RLS on the table.
+create or replace function public.get_taken_itinerant_dates(
+  p_from date default null,
+  p_to date default null
+)
+returns setof date
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select distinct a.date
+  from public.itinerant_appointments a
+  where a.status::text not in ('cancelled', 'rejected')
+    and (p_from is null or a.date >= p_from)
+    and (p_to is null or a.date <= p_to)
+  order by a.date;
+$$;
+
+-- ============================================================================
+-- Audit log: append-only helpers and triggers
+-- ============================================================================
+
+create or replace function public.prevent_audit_logs_mutation()
+returns trigger
+language plpgsql
+as $$
+begin
+  raise exception 'El historial de auditoría es de solo lectura.'
+    using errcode = '42501';
+end;
+$$;
+
+drop trigger if exists audit_logs_no_update on public.audit_logs;
+create trigger audit_logs_no_update
+  before update on public.audit_logs
+  for each row execute function public.prevent_audit_logs_mutation();
+
+drop trigger if exists audit_logs_no_delete on public.audit_logs;
+create trigger audit_logs_no_delete
+  before delete on public.audit_logs
+  for each row execute function public.prevent_audit_logs_mutation();
+
+-- Server-side writer: actor identity is resolved from public.profiles, never
+-- from client-supplied fields. Only service_role and SECURITY DEFINER triggers
+-- may execute it.
+create or replace function public.write_audit_log(
+  p_actor_user_id uuid,
+  p_action text,
+  p_target_entity text,
+  p_target_id uuid,
+  p_details jsonb default '{}'::jsonb
+)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_email text;
+  v_full_name text;
+  v_role public.profile_role;
+begin
+  if p_actor_user_id is not null then
+    select email, full_name, role
+      into v_email, v_full_name, v_role
+      from public.profiles
+      where id = p_actor_user_id;
+
+    if not found then
+      v_email := auth.jwt() ->> 'email';
+    end if;
+  else
+    v_email := auth.jwt() ->> 'email';
+  end if;
+
+  insert into public.audit_logs (
+    actor_user_id,
+    actor_email,
+    actor_full_name,
+    actor_role,
+    action,
+    target_entity,
+    target_id,
+    details
+  ) values (
+    p_actor_user_id,
+    v_email,
+    v_full_name,
+    v_role,
+    p_action,
+    p_target_entity,
+    p_target_id,
+    coalesce(p_details, '{}'::jsonb)
+  );
+end;
+$$;
+
+revoke all on function public.write_audit_log(uuid, text, text, uuid, jsonb)
+  from public, anon, authenticated;
+grant execute on function public.write_audit_log(uuid, text, text, uuid, jsonb)
+  to service_role;
+
+create or replace function public.log_appointment_audit()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_entity text := tg_table_name;
+  v_action text;
+  v_details jsonb;
+begin
+  if tg_op = 'INSERT' then
+    v_action := v_entity || '.created';
+    v_details := jsonb_build_object(
+      'date', new.date,
+      'time', new.time,
+      'status', new.status
+    );
+  elsif tg_op = 'UPDATE'
+    and (
+      old.status is distinct from new.status
+      or old.cancellation_reason is distinct from new.cancellation_reason
+    )
+  then
+    if new.status = 'confirmed' then
+      v_action := v_entity || '.approved';
+    elsif new.status = 'cancelled' then
+      v_action := v_entity || '.cancelled';
+    else
+      v_action := v_entity || '.status_changed';
+    end if;
+
+    v_details := jsonb_build_object(
+      'date', new.date,
+      'time', new.time,
+      'status_before', old.status,
+      'status_after', new.status,
+      'cancellation_reason', new.cancellation_reason
+    );
+  else
+    return null;
+  end if;
+
+  perform public.write_audit_log(
+    auth.uid(),
+    v_action,
+    v_entity,
+    new.id,
+    v_details
+  );
+
+  return null;
+end;
+$$;
+
+drop trigger if exists audit_cdhf_appointments on public.cdhf_appointments;
+create trigger audit_cdhf_appointments
+  after insert or update on public.cdhf_appointments
+  for each row execute function public.log_appointment_audit();
+
+drop trigger if exists audit_itinerant_appointments
+  on public.itinerant_appointments;
+create trigger audit_itinerant_appointments
+  after insert or update on public.itinerant_appointments
+  for each row execute function public.log_appointment_audit();
+
+create or replace function public.log_admin_config_audit()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_action text;
+  v_target_id uuid;
+  v_details jsonb;
+begin
+  if tg_op = 'INSERT' then
+    v_action := tg_table_name || '.created';
+    v_target_id := new.id;
+    v_details := to_jsonb(new);
+  elsif tg_op = 'UPDATE' then
+    v_action := tg_table_name || '.updated';
+    v_target_id := new.id;
+    v_details := jsonb_build_object('before', to_jsonb(old), 'after', to_jsonb(new));
+  else
+    v_action := tg_table_name || '.deleted';
+    v_target_id := old.id;
+    v_details := to_jsonb(old);
+  end if;
+
+  perform public.write_audit_log(
+    auth.uid(),
+    v_action,
+    tg_table_name,
+    v_target_id,
+    v_details
+  );
+
+  return null;
+end;
+$$;
+
+drop trigger if exists audit_schedule_configs on public.schedule_configs;
+create trigger audit_schedule_configs
+  after insert or update or delete on public.schedule_configs
+  for each row execute function public.log_admin_config_audit();
+
+drop trigger if exists audit_blocked_dates on public.blocked_dates;
+create trigger audit_blocked_dates
+  after insert or update or delete on public.blocked_dates
+  for each row execute function public.log_admin_config_audit();
+
+drop trigger if exists audit_temple_trips on public.temple_trips;
+create trigger audit_temple_trips
+  after insert or update or delete on public.temple_trips
+  for each row execute function public.log_admin_config_audit();
 
 -- ============================================================================
 -- Public CdHF appointment RPCs (SECURITY DEFINER)
@@ -392,6 +652,16 @@ alter table public.blocked_dates enable row level security;
 alter table public.cdhf_appointments enable row level security;
 alter table public.itinerant_appointments enable row level security;
 alter table public.temple_trips enable row level security;
+alter table public.audit_logs enable row level security;
+
+-- Audit history: admins only, strictly append-only (no client write policies) --
+
+drop policy if exists "Admins can read audit logs" on public.audit_logs;
+create policy "Admins can read audit logs"
+  on public.audit_logs
+  for select
+  to authenticated
+  using (public.is_admin());
 
 -- Public read access --------------------------------------------------------
 
@@ -434,25 +704,47 @@ create policy "Users can read own profile"
   to authenticated
   using (id = auth.uid());
 
--- THF leaders: insert and read their own itinerant appointments only --------
+-- Consultant and THF leaders: insert and read own/unit itinerant appointments only
 
 drop policy if exists "THF leaders can create own itinerant appointments" on public.itinerant_appointments;
-create policy "THF leaders can create own itinerant appointments"
+create policy "Authorized roles can create own itinerant appointments"
   on public.itinerant_appointments
   for insert
   to authenticated
-  with check (user_id = auth.uid() and public.is_thf_leader() and status = 'pending');
+  with check (
+    user_id = auth.uid()
+    and public.can_request_itinerant()
+    and status = 'pending'
+  );
 
 drop policy if exists "THF leaders can read own itinerant appointments" on public.itinerant_appointments;
-create policy "THF leaders can read own itinerant appointments"
+drop policy if exists "Authorized roles can read own itinerant appointments" on public.itinerant_appointments;
+drop policy if exists "Authorized roles can read unit itinerant appointments" on public.itinerant_appointments;
+create policy "Authorized roles can read unit itinerant appointments"
   on public.itinerant_appointments
   for select
   to authenticated
-  using (user_id = auth.uid() and public.is_thf_leader());
+  using (
+    public.can_request_itinerant()
+    and (
+      user_id = auth.uid()
+      or (
+        nullif(btrim(itinerant_appointments.unit), '') is not null
+        and exists (
+          select 1
+          from public.profiles p
+          where p.id = auth.uid()
+            and nullif(btrim(p.unit), '') is not null
+            and lower(btrim(p.unit)) =
+                lower(btrim(itinerant_appointments.unit))
+        )
+      )
+    )
+  );
 
--- Note: THF leaders deliberately have no UPDATE or DELETE policies on
--- itinerant_appointments, so they cannot cancel or modify them.
--- Cancellation is an admin action with a cancellation_reason.
+-- Note: consultants and THF leaders deliberately have no UPDATE or DELETE
+-- policies on itinerant_appointments, so they cannot approve or cancel them.
+-- Approval and cancellation are admin actions; cancellations require a reason.
 
 -- Admin full access to all tables -------------------------------------------
 
@@ -524,9 +816,17 @@ grant all on public.profiles,
   public.temple_trips
   to authenticated;
 
+revoke all on public.audit_logs from anon, authenticated;
+grant select on public.audit_logs to authenticated;
+grant select, insert on public.audit_logs to service_role;
+
 grant execute on function public.generate_management_code() to anon, authenticated;
 grant execute on function public.is_admin() to authenticated;
 grant execute on function public.is_thf_leader() to authenticated;
+grant execute on function public.can_request_itinerant() to authenticated;
+
+revoke all on function public.get_taken_itinerant_dates(date, date) from public, anon;
+grant execute on function public.get_taken_itinerant_dates(date, date) to authenticated;
 
 revoke all on function public.create_cdhf_appointment(date, time, public.modality_type, text, text, boolean, text, integer) from public;
 grant execute on function public.create_cdhf_appointment(date, time, public.modality_type, text, text, boolean, text, integer) to anon, authenticated;

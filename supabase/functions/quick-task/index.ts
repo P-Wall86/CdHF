@@ -8,9 +8,48 @@
 // Security flow:
 // 1. Verify the caller's Supabase access token.
 // 2. Confirm the caller's profiles.role is exactly "admin".
-// 3. Only then create the auth user with the service-role client and write
-//    the admin profile data.
+// 3. Only then create the auth user with the service-role client, write the
+//    selected profile role, and record an admin-only audit log entry.
 import { createClient } from "npm:@supabase/supabase-js@2";
+
+const ALLOWED_ROLES = ["admin", "consultant", "thf_leader"] as const;
+type AllowedRole = (typeof ALLOWED_ROLES)[number];
+
+const INTERNAL_AUTH_DOMAIN = "cdhf.local";
+
+// Mirrors src/utils/auth.ts#toAuthEmail and #displayUsername.
+function toAuthEmail(identifier: string): string {
+  const normalized = identifier.trim().toLowerCase();
+  if (normalized.includes("@")) {
+    return normalized;
+  }
+  return `${normalized}@${INTERNAL_AUTH_DOMAIN}`;
+}
+
+function displayUsername(email: string | null): string {
+  if (!email) return "";
+  const suffix = `@${INTERNAL_AUTH_DOMAIN}`;
+  if (email.toLowerCase().endsWith(suffix)) {
+    return email.slice(0, email.length - suffix.length);
+  }
+  return email;
+}
+
+function isValidIdentifier(identifier: string): boolean {
+  const value = identifier.trim();
+  if (!value) return false;
+  if (value.includes("@")) {
+    return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+  }
+  return /^[A-Za-z0-9._-]+$/.test(value);
+}
+
+function isAllowedRole(value: unknown): value is AllowedRole {
+  return (
+    typeof value === "string" &&
+    (ALLOWED_ROLES as readonly string[]).includes(value)
+  );
+}
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -129,8 +168,13 @@ Deno.serve(async (req: Request): Promise<Response> => {
     }
 
     const body = rawBody as Record<string, unknown>;
-    const email =
-      typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+    const rawIdentifier =
+      typeof body.username === "string" && body.username.trim()
+        ? body.username
+        : typeof body.email === "string"
+          ? body.email
+          : "";
+    const email = toAuthEmail(rawIdentifier);
     const password = typeof body.password === "string" ? body.password : "";
     const fullName =
       typeof body.full_name === "string" ? body.full_name.trim() : "";
@@ -138,16 +182,27 @@ Deno.serve(async (req: Request): Promise<Response> => {
       typeof body.unit === "string" && body.unit.trim()
         ? body.unit.trim()
         : null;
+    const role = body.role;
 
-    if (!email || !password || !fullName) {
+    if (!rawIdentifier.trim() || !password || !fullName) {
       return jsonResponse(
-        { error: "Complete el correo, la contraseña y el nombre completo." },
+        { error: "Complete el usuario, la contraseña y el nombre completo." },
         400
       );
     }
 
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      return jsonResponse({ error: "El correo electrónico no es válido." }, 400);
+    if (!isAllowedRole(role)) {
+      return jsonResponse({ error: "Seleccione un rol válido." }, 400);
+    }
+
+    if (!isValidIdentifier(rawIdentifier)) {
+      return jsonResponse(
+        {
+          error:
+            "El usuario solo puede contener letras, números, puntos, guiones bajos o guiones (o ser un correo electrónico válido).",
+        },
+        400
+      );
     }
 
     if (password.length < 6) {
@@ -177,7 +232,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
         message.includes("exists")
       ) {
         return jsonResponse(
-          { error: "Ya existe una cuenta con este correo electrónico." },
+          { error: "Ya existe una cuenta con este usuario." },
           409
         );
       }
@@ -189,7 +244,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       }
       if (message.includes("email")) {
         return jsonResponse(
-          { error: "El correo electrónico no es válido." },
+          { error: "El usuario ingresado no es válido." },
           400
         );
       }
@@ -197,15 +252,15 @@ Deno.serve(async (req: Request): Promise<Response> => {
     }
 
     // The on_auth_user_created trigger creates a profile with the default
-    // role. Upsert the complete profile and always force the admin role so a
-    // role supplied in the request body can never escalate or change it.
+    // role. Upsert the complete profile with the admin-selected role, which
+    // was validated against ALLOWED_ROLES above.
     const { error: upsertError } = await adminClient.from("profiles").upsert(
       {
         id: created.user.id,
         email,
         full_name: fullName,
         unit,
-        role: "admin",
+        role,
       },
       { onConflict: "id" }
     );
@@ -223,14 +278,35 @@ Deno.serve(async (req: Request): Promise<Response> => {
       );
     }
 
+    // Audit entry written server-side with the verified caller identity.
+    // public.write_audit_log resolves actor_email/full_name/role from
+    // public.profiles, so the client cannot spoof actor identity.
+    const { error: auditError } = await adminClient.rpc("write_audit_log", {
+      p_actor_user_id: caller.id,
+      p_action: "user.created",
+      p_target_entity: "profiles",
+      p_target_id: created.user.id,
+      p_details: {
+        username: displayUsername(email),
+        email,
+        full_name: fullName,
+        unit,
+        role,
+      },
+    });
+    if (auditError) {
+      console.error("No se pudo registrar el evento en el historial:", auditError);
+    }
+
     return jsonResponse(
       {
         user: {
           id: created.user.id,
+          username: displayUsername(email),
           email,
           full_name: fullName,
           unit,
-          role: "admin",
+          role,
         },
       },
       200

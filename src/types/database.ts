@@ -1,6 +1,6 @@
 // Types matching supabase/schema.sql
 
-export type ProfileRole = "admin" | "thf_leader";
+export type ProfileRole = "admin" | "consultant" | "thf_leader";
 export type Season = "summer" | "winter" | "all_year";
 export type AppointmentKind = "cdhf" | "itinerant";
 export type BlockedScope = "cdhf" | "itinerant" | "both";
@@ -72,6 +72,19 @@ export interface TempleTrip {
   date: string;
   time_range: string | null;
   is_active: boolean;
+  created_at: string;
+}
+
+export interface AuditLog {
+  id: string;
+  actor_user_id: string | null;
+  actor_email: string | null;
+  actor_full_name: string | null;
+  actor_role: ProfileRole | null;
+  action: string;
+  target_entity: string;
+  target_id: string | null;
+  details: Record<string, unknown>;
   created_at: string;
 }
 
@@ -168,6 +181,21 @@ export interface Database {
           created_at?: string;
         }
       >;
+      audit_logs: TableDefinition<
+        AuditLog,
+        {
+          id?: string;
+          actor_user_id?: string | null;
+          actor_email?: string | null;
+          actor_full_name?: string | null;
+          actor_role?: ProfileRole | null;
+          action: string;
+          target_entity: string;
+          target_id?: string | null;
+          details?: Record<string, unknown>;
+          created_at?: string;
+        }
+      >;
     };
     Views: {
       [_ in never]: never;
@@ -180,6 +208,27 @@ export interface Database {
       is_thf_leader: {
         Args: Record<string, never>;
         Returns: boolean;
+      };
+      can_request_itinerant: {
+        Args: Record<string, never>;
+        Returns: boolean;
+      };
+      get_taken_itinerant_dates: {
+        Args: {
+          p_from: string | null;
+          p_to: string | null;
+        };
+        Returns: string[];
+      };
+      write_audit_log: {
+        Args: {
+          p_actor_user_id: string | null;
+          p_action: string;
+          p_target_entity: string;
+          p_target_id?: string | null;
+          p_details?: Record<string, unknown>;
+        };
+        Returns: undefined;
       };
     };
     Enums: {

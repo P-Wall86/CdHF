@@ -3,6 +3,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import {
   CalendarCheck,
+  CalendarClock,
   ClipboardList,
   Loader2,
   LogOut,
@@ -12,8 +13,10 @@ import {
 import RequestForm from "@/components/RequestForm";
 import AdminPanel from "@/components/AdminPanel";
 import AdminLogin from "@/components/AdminLogin";
+import ItinerantPanel from "@/components/ItinerantPanel";
 import ErrorScreen from "@/components/ErrorScreen";
 import { supabaseConfigError } from "@/lib/supabase";
+import { profileRoleLabels } from "@/utils/roles";
 import { useAuth } from "@/hooks/useAuth";
 import { useScheduleData } from "@/hooks/useScheduleData";
 import { useCdhfAppointments } from "@/hooks/useCdhfAppointments";
@@ -38,7 +41,7 @@ function AgendaApp() {
     profile,
     role,
     isAdmin,
-    isThfLeader,
+    canRequestItinerant,
     loading: authLoading,
     signIn,
     signOut,
@@ -72,18 +75,51 @@ function AgendaApp() {
     setActiveMonth: setItinerantActiveMonth,
     loading: itinerantLoading,
     error: itinerantError,
+    refresh: refreshItinerantAppointments,
+    fetchTakenItinerantDates,
     createAppointment: createItinerantAppointment,
     updateAppointment: updateItinerantAppointment,
     cancelAppointment: cancelItinerantAppointment,
-  } = useItinerantAppointments();
+  } = useItinerantAppointments({
+    user,
+    role,
+    canRequestItinerant,
+    authLoading,
+  });
 
   const [tab, setTab] = useState("solicitar");
+  const [requestFormTab, setRequestFormTab] = useState<"cdhf" | "itinerant">(
+    "cdhf"
+  );
+  const [requestFormKey, setRequestFormKey] = useState(0);
 
   useEffect(() => {
     if (isAdmin) {
       void refreshCdhfAppointments();
     }
   }, [isAdmin, refreshCdhfAppointments]);
+
+  // Non-admin itinerant roles land directly on the itinerant request form.
+  const userId = user?.id ?? null;
+  useEffect(() => {
+    if (userId && !isAdmin && canRequestItinerant) {
+      setRequestFormTab("itinerant");
+    } else if (!userId) {
+      setRequestFormTab("cdhf");
+    }
+  }, [userId, isAdmin, canRequestItinerant]);
+
+  const handleNewItinerantRequest = () => {
+    setRequestFormTab("itinerant");
+    setRequestFormKey((prev) => prev + 1);
+    setTab("solicitar");
+  };
+
+  const secondTabLabel = isAdmin
+    ? "Administración"
+    : user && canRequestItinerant
+      ? "Turnos itinerantes"
+      : "Administración";
 
   if (authLoading) {
     return (
@@ -178,11 +214,20 @@ function AgendaApp() {
               value="admin"
               className="h-10 gap-2 rounded-lg px-5 text-sm font-semibold data-[state=active]:bg-emerald-700 data-[state=active]:text-white"
             >
-              <ClipboardList className="h-4 w-4" />
-              Administración
+              {user && !isAdmin && canRequestItinerant ? (
+                <CalendarClock className="h-4 w-4" />
+              ) : (
+                <ClipboardList className="h-4 w-4" />
+              )}
+              {secondTabLabel}
               {isAdmin && pendingCount > 0 && (
                 <span className="ml-1 rounded-full bg-amber-400 px-2 py-0.5 text-xs font-bold text-emerald-950">
                   {pendingCount}
+                </span>
+              )}
+              {user && !isAdmin && canRequestItinerant && (
+                <span className="rounded-full bg-white/20 px-2 py-0.5 text-xs">
+                  {itinerantAppointments.length}
                 </span>
               )}
             </TabsTrigger>
@@ -190,13 +235,16 @@ function AgendaApp() {
 
           <TabsContent value="solicitar">
             <RequestForm
+              key={requestFormKey}
               onCreateCdhf={createCdhfAppointment}
               onLookupCdhf={lookupByPhone}
               onUpdateCdhf={updateByPhone}
               onCancelCdhf={cancelByPhone}
               onCreateItinerant={createItinerantAppointment}
-              isThfLeader={isThfLeader}
+              onFetchTakenItinerantDates={fetchTakenItinerantDates}
+              canRequestItinerant={canRequestItinerant}
               isAdmin={isAdmin}
+              initialTab={requestFormTab}
             />
           </TabsContent>
 
@@ -218,6 +266,18 @@ function AgendaApp() {
                 isAdmin={isAdmin}
                 onCreateUser={createManagedUser}
               />
+            ) : user && canRequestItinerant ? (
+              <ItinerantPanel
+                profile={profile}
+                role={role}
+                appointments={itinerantAppointments}
+                loading={itinerantLoading}
+                onRefresh={refreshItinerantAppointments}
+                onNewRequest={handleNewItinerantRequest}
+                onLogout={async () => {
+                  await signOut();
+                }}
+              />
             ) : user ? (
               <div className="mx-auto max-w-md rounded-2xl border border-emerald-900/10 bg-white p-8 text-center shadow-md">
                 <h2 className="font-serif text-xl font-bold text-emerald-900">
@@ -229,8 +289,7 @@ function AgendaApp() {
                     : "Su cuenta no tiene permisos de administración."}
                 </p>
                 <p className="mt-1 text-xs text-slate-400">
-                  Rol actual: {role}
-                  {isThfLeader ? " · Líder T&HF" : ""}
+                  Rol actual: {role ? profileRoleLabels[role] : "Sin rol"}
                 </p>
                 <Button
                   variant="outline"

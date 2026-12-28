@@ -2,6 +2,8 @@
 import type { User } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase";
 import type { Profile, ProfileRole } from "@/types/database";
+import { isValidProfileRole } from "@/utils/roles";
+import { isValidUsernameInput, toAuthEmail } from "@/utils/auth";
 
 export interface AuthActionResult {
   ok: boolean;
@@ -10,10 +12,11 @@ export interface AuthActionResult {
 }
 
 export interface CreateManagedUserInput {
-  email: string;
+  username: string;
   password: string;
   fullName: string;
   unit: string;
+  role: ProfileRole;
 }
 
 function translateAuthError(error: unknown, fallback: string): string {
@@ -33,13 +36,13 @@ function translateAuthError(error: unknown, fallback: string): string {
   if (!message) return fallback;
 
   if (message.includes("invalid login credentials")) {
-    return "Correo electrónico o contraseña incorrectos.";
+    return "Usuario o contraseña incorrectos.";
   }
   if (message.includes("email not confirmed")) {
-    return "Debe confirmar su correo electrónico antes de iniciar sesión.";
+    return "La cuenta no está habilitada para iniciar sesión. Consulte a administración.";
   }
   if (message.includes("invalid email")) {
-    return "El correo electrónico no es válido.";
+    return "El usuario ingresado no es válido.";
   }
   if (message.includes("rate limit") || message.includes("too many requests")) {
     return "Demasiados intentos. Intente nuevamente en unos minutos.";
@@ -160,20 +163,63 @@ export function useAuth() {
   const role: ProfileRole | null = profile?.role ?? null;
   const isAdmin = role === "admin";
   const isThfLeader = role === "thf_leader";
+  const isConsultant = role === "consultant";
+  const canRequestItinerant = isAdmin || isThfLeader || isConsultant;
+
+  const refreshProfile = useCallback(async (): Promise<Profile | null> => {
+    if (!user?.id) {
+      setProfile(null);
+      return null;
+    }
+    try {
+      const { data, error } = await supabase
+        .from("profiles")
+        .select("*")
+        .eq("id", user.id)
+        .maybeSingle();
+      if (error) {
+        console.error("Error al actualizar el perfil:", error.message);
+        return null;
+      }
+      setProfile(data);
+      return data;
+    } catch (error) {
+      console.error("Error inesperado al actualizar el perfil:", error);
+      return null;
+    }
+  }, [user?.id]);
+
+  // Re-check the profile role when returning to the tab so DB role changes
+  // are reflected without requiring a full sign-out/sign-in.
+  useEffect(() => {
+    if (!user?.id) return;
+    const handleFocus = () => {
+      void refreshProfile();
+    };
+    window.addEventListener("focus", handleFocus);
+    return () => window.removeEventListener("focus", handleFocus);
+  }, [user?.id, refreshProfile]);
 
   const signIn = useCallback(
-    async (email: string, password: string): Promise<AuthActionResult> => {
-      const normalizedEmail = email.trim();
-      if (!normalizedEmail || !password) {
+    async (identifier: string, password: string): Promise<AuthActionResult> => {
+      const normalizedIdentifier = identifier.trim();
+      if (!normalizedIdentifier || !password) {
         return {
           ok: false,
-          error: "Ingrese su correo electrónico y contraseña.",
+          error: "Ingrese su usuario y contraseña.",
+          message: null,
+        };
+      }
+      if (!isValidUsernameInput(normalizedIdentifier)) {
+        return {
+          ok: false,
+          error: "El usuario ingresado no tiene un formato válido.",
           message: null,
         };
       }
 
       const { error } = await supabase.auth.signInWithPassword({
-        email: normalizedEmail,
+        email: toAuthEmail(normalizedIdentifier),
         password,
       });
 
@@ -222,14 +268,23 @@ export function useAuth() {
         };
       }
 
-      const email = input.email.trim();
+      const username = input.username.trim();
+      const email = toAuthEmail(username);
       const fullName = input.fullName.trim();
       const unit = input.unit.trim();
 
-      if (!email || !input.password || !fullName) {
+      if (!username || !input.password || !fullName) {
         return {
           ok: false,
-          error: "Complete el correo, la contraseña y el nombre completo.",
+          error: "Complete el usuario, la contraseña y el nombre completo.",
+          message: null,
+        };
+      }
+      if (!isValidUsernameInput(username)) {
+        return {
+          ok: false,
+          error:
+            "El usuario solo puede contener letras, números, puntos, guiones bajos o guiones (o ser un correo electrónico válido).",
           message: null,
         };
       }
@@ -237,6 +292,13 @@ export function useAuth() {
         return {
           ok: false,
           error: "La contraseña debe tener al menos 6 caracteres.",
+          message: null,
+        };
+      }
+      if (!isValidProfileRole(input.role)) {
+        return {
+          ok: false,
+          error: "Seleccione un rol válido.",
           message: null,
         };
       }
@@ -252,6 +314,7 @@ export function useAuth() {
             password: input.password,
             full_name: fullName,
             unit: unit || null,
+            role: input.role,
           },
         }
       );
@@ -306,10 +369,13 @@ export function useAuth() {
       role,
       isAdmin,
       isThfLeader,
+      isConsultant,
+      canRequestItinerant,
       loading,
       signIn,
       signOut,
       createManagedUser,
+      refreshProfile,
     }),
     [
       user,
@@ -317,10 +383,13 @@ export function useAuth() {
       role,
       isAdmin,
       isThfLeader,
+      isConsultant,
+      canRequestItinerant,
       loading,
       signIn,
       signOut,
       createManagedUser,
+      refreshProfile,
     ]
   );
 }
