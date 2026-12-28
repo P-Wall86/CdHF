@@ -66,6 +66,8 @@ import { useAuditLogs } from "@/hooks/useAuditLogs";
 import {
   currentMonthKey,
   formatDateDMY,
+  getItinerantSlotsForDate,
+  isItinerantTimeValidForDate,
   monthKeyFromDate,
   monthLabel,
 } from "@/utils/dates";
@@ -454,11 +456,16 @@ export default function AdminPanel({
           !itinerantEditForm.calling.trim() ||
           !itinerantEditForm.unit.trim() ||
           !itinerantEditForm.phone.trim() ||
-          !itinerantEditForm.date ||
-          !itinerantEditForm.time
+          !itinerantEditForm.date
         ) {
           setEditError(
             "Complete todos los campos obligatorios del turno itinerante."
+          );
+          return;
+        }
+        if (!itinerantEditForm.time) {
+          setEditError(
+            "Seleccione uno de los horarios de temporada disponibles para el turno itinerante."
           );
           return;
         }
@@ -555,6 +562,15 @@ export default function AdminPanel({
       setLogoutLoading(false);
     }
   };
+
+  const itinerantEditSlots = getItinerantSlotsForDate(itinerantEditForm.date);
+  // Preserve legacy times stored on existing appointments unless the admin
+  // explicitly changes them or moves the date to another season.
+  const hasLegacyItinerantEditTime =
+    Boolean(itinerantEditForm.time) &&
+    !itinerantEditSlots.some(
+      (slot) => slot.value === itinerantEditForm.time
+    );
 
   const renderCdhfRow = (appointment: CdhfAppointment) => {
     const isConfirming = confirmingId === appointment.id;
@@ -1159,29 +1175,56 @@ export default function AdminPanel({
                     id="edit-itinerant-date"
                     type="date"
                     value={itinerantEditForm.date}
-                    onChange={(e) =>
+                    onChange={(e) => {
+                      const nextDate = e.target.value;
                       setItinerantEditForm((prev) => ({
                         ...prev,
-                        date: e.target.value,
-                      }))
-                    }
+                        date: nextDate,
+                        time:
+                          prev.time &&
+                          !isItinerantTimeValidForDate(nextDate, prev.time)
+                            ? ""
+                            : prev.time,
+                      }));
+                    }}
                     disabled={editLoading}
                   />
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="edit-itinerant-time">Hora</Label>
-                  <Input
-                    id="edit-itinerant-time"
-                    type="time"
+                  <Label htmlFor="edit-itinerant-time">
+                    Hora (según temporada itinerante)
+                  </Label>
+                  <Select
                     value={itinerantEditForm.time}
-                    onChange={(e) =>
+                    onValueChange={(value) =>
                       setItinerantEditForm((prev) => ({
                         ...prev,
-                        time: e.target.value,
+                        time: value,
                       }))
                     }
                     disabled={editLoading}
-                  />
+                  >
+                    <SelectTrigger id="edit-itinerant-time">
+                      <SelectValue placeholder="Seleccione un horario" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {itinerantEditSlots.map((slot) => (
+                        <SelectItem key={slot.value} value={slot.value}>
+                          {slot.label}
+                        </SelectItem>
+                      ))}
+                      {hasLegacyItinerantEditTime && (
+                        <SelectItem value={itinerantEditForm.time}>
+                          {itinerantEditForm.time} (horario actual del registro)
+                        </SelectItem>
+                      )}
+                    </SelectContent>
+                  </Select>
+                  <p className="text-xs text-slate-500">
+                    Opciones estacionales itinerantes (verano 17:00 - 19:00,
+                    invierno 16:00 - 18:00). Los registros existentes conservan
+                    su horario salvo que lo cambie explícitamente.
+                  </p>
                 </div>
               </div>
             ) : null}
