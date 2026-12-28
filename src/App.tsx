@@ -2,12 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import {
-  CalendarCheck,
   CalendarClock,
   ClipboardList,
   Loader2,
   LogOut,
-  MapPin,
   Sparkles,
 } from "lucide-react";
 import RequestForm from "@/components/RequestForm";
@@ -51,12 +49,7 @@ function AgendaApp() {
     refreshProfile,
   } = useAuth();
 
-  const {
-    templeTrips,
-    blockedDates,
-    scheduleConfigs,
-    error: scheduleError,
-  } = useScheduleData();
+  const { error: scheduleError } = useScheduleData();
 
   const {
     appointments: cdhfAppointments,
@@ -102,18 +95,17 @@ function AgendaApp() {
   const showAdminTab = !showItinerantTab || isAdmin;
 
   // Consultant / THF leader roles land on the Itinerantes tab after signing in.
-  // Also leave the Itinerantes tab on sign-out so it is never left selected
-  // when the trigger is hidden.
+  // On sign-out always return to the public appointment booking flow.
   const prevUserIdRef = useRef<string | null>(null);
   useEffect(() => {
     const prevUserId = prevUserIdRef.current;
     prevUserIdRef.current = userId;
     if (userId && userId !== prevUserId && !isAdmin && canRequestItinerant) {
       setTab("itinerantes");
-    } else if (!userId && tab === "itinerantes") {
+    } else if (!userId && prevUserId) {
       setTab("solicitar");
     }
-  }, [userId, isAdmin, canRequestItinerant, tab]);
+  }, [userId, isAdmin, canRequestItinerant]);
 
   if (authLoading) {
     return (
@@ -131,8 +123,6 @@ function AgendaApp() {
   const monthItinerantAppointments = itinerantAppointments.filter(
     (appointment) => monthKeyFromDate(appointment.date) === cdhfActiveMonth
   );
-  const totalMonthlyAppointments =
-    cdhfAppointments.length + monthItinerantAppointments.length;
   const pendingCount =
     cdhfAppointments.filter((appointment) => appointment.status === "pending")
       .length +
@@ -144,53 +134,27 @@ function AgendaApp() {
     setCdhfActiveMonth(month);
   };
 
+  const openLeadersPanel = () => {
+    if (!user || isAdmin) {
+      setTab("admin");
+    } else if (showItinerantTab) {
+      setTab("itinerantes");
+    } else {
+      setTab("solicitar");
+    }
+  };
+
   return (
-    <div className="min-h-screen bg-gradient-to-b from-emerald-50 via-slate-50 to-slate-100">
-      <header className="border-b border-emerald-900/10 bg-gradient-to-r from-emerald-800 via-teal-800 to-emerald-700 text-white shadow-lg">
-        <div className="mx-auto flex max-w-6xl flex-col gap-4 px-6 py-8 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-4">
-            <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-white/15 ring-1 ring-white/25 backdrop-blur">
-              <Sparkles className="h-7 w-7 text-amber-300" />
-            </div>
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-widest text-emerald-200">
-                FamilySearch · Estaca Posadas
-              </p>
-              <h1 className="font-serif text-2xl font-bold leading-tight sm:text-3xl">
-                Agenda del Centro de Atención
-              </h1>
-              <p className="text-sm text-emerald-100/90">
-                Citas de Itinerante y Atención Personalizada
-              </p>
-            </div>
-          </div>
-          <div className="flex items-center gap-3 rounded-2xl bg-white/10 px-5 py-3 ring-1 ring-white/20">
-            {isAdmin ? (
-              <>
-                <CalendarCheck className="h-5 w-5 text-amber-300" />
-                <div className="leading-tight">
-                  <p className="text-2xl font-bold">
-                    {totalMonthlyAppointments}
-                  </p>
-                  <p className="text-xs text-emerald-100/90">citas este mes</p>
-                </div>
-              </>
-            ) : (
-              <>
-                <MapPin className="h-5 w-5 text-amber-300" />
-                <div className="leading-tight">
-                  <p className="text-2xl font-bold">{templeTrips.length}</p>
-                  <p className="text-xs text-emerald-100/90">
-                    viajes al templo
-                  </p>
-                </div>
-              </>
-            )}
-          </div>
+    <div className="flex min-h-screen flex-col bg-gradient-to-b from-emerald-50 via-slate-50 to-slate-100">
+      <header className="border-b border-emerald-900/10 bg-gradient-to-r from-emerald-800 via-teal-800 to-emerald-700 text-white shadow-md">
+        <div className="mx-auto max-w-4xl px-6 py-6 text-center sm:py-7">
+          <h1 className="font-serif text-2xl font-bold tracking-tight sm:text-3xl">
+            Centro FamilySearch — Estaca Posadas
+          </h1>
         </div>
       </header>
 
-      <main className="mx-auto max-w-6xl px-6 py-8">
+      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6">
         {(scheduleError || cdhfError || itinerantError) && (
           <div className="mb-6 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
             {scheduleError ?? cdhfError ?? itinerantError}
@@ -216,41 +180,43 @@ function AgendaApp() {
         )}
 
         <Tabs value={tab} onValueChange={setTab} className="w-full">
-          <TabsList className="mb-6 h-12 rounded-xl bg-white p-1 shadow-sm ring-1 ring-slate-200">
-            <TabsTrigger
-              value="solicitar"
-              className="h-10 gap-2 rounded-lg px-5 text-sm font-semibold data-[state=active]:bg-emerald-700 data-[state=active]:text-white"
-            >
-              <Sparkles className="h-4 w-4" />
-              Solicitar cita
-            </TabsTrigger>
-            {showItinerantTab && (
+          {user && (
+            <TabsList className="mb-6 h-12 rounded-xl bg-white p-1 shadow-sm ring-1 ring-slate-200">
               <TabsTrigger
-                value="itinerantes"
+                value="solicitar"
                 className="h-10 gap-2 rounded-lg px-5 text-sm font-semibold data-[state=active]:bg-emerald-700 data-[state=active]:text-white"
               >
-                <CalendarClock className="h-4 w-4" />
-                Itinerantes
-                <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-xs text-emerald-800">
-                  {itinerantAppointments.length}
-                </span>
+                <Sparkles className="h-4 w-4" />
+                Solicitar cita
               </TabsTrigger>
-            )}
-            {showAdminTab && (
-              <TabsTrigger
-                value="admin"
-                className="h-10 gap-2 rounded-lg px-5 text-sm font-semibold data-[state=active]:bg-emerald-700 data-[state=active]:text-white"
-              >
-                <ClipboardList className="h-4 w-4" />
-                Administración
-                {isAdmin && pendingCount > 0 && (
-                  <span className="ml-1 rounded-full bg-amber-400 px-2 py-0.5 text-xs font-bold text-emerald-950">
-                    {pendingCount}
+              {showItinerantTab && (
+                <TabsTrigger
+                  value="itinerantes"
+                  className="h-10 gap-2 rounded-lg px-5 text-sm font-semibold data-[state=active]:bg-emerald-700 data-[state=active]:text-white"
+                >
+                  <CalendarClock className="h-4 w-4" />
+                  Itinerantes
+                  <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-xs text-emerald-800">
+                    {itinerantAppointments.length}
                   </span>
-                )}
-              </TabsTrigger>
-            )}
-          </TabsList>
+                </TabsTrigger>
+              )}
+              {showAdminTab && (
+                <TabsTrigger
+                  value="admin"
+                  className="h-10 gap-2 rounded-lg px-5 text-sm font-semibold data-[state=active]:bg-emerald-700 data-[state=active]:text-white"
+                >
+                  <ClipboardList className="h-4 w-4" />
+                  Administración
+                  {isAdmin && pendingCount > 0 && (
+                    <span className="ml-1 rounded-full bg-amber-400 px-2 py-0.5 text-xs font-bold text-emerald-950">
+                      {pendingCount}
+                    </span>
+                  )}
+                </TabsTrigger>
+              )}
+            </TabsList>
+          )}
 
           <TabsContent value="solicitar">
             <RequestForm
@@ -259,6 +225,18 @@ function AgendaApp() {
               onUpdateCdhf={updateByPhone}
               onCancelCdhf={cancelByPhone}
             />
+            {!user && (
+              <p className="mt-6 text-center text-sm text-slate-600">
+                ¿Sos líder, consultor o administrador?{" "}
+                <button
+                  type="button"
+                  onClick={openLeadersPanel}
+                  className="font-medium text-emerald-700 underline-offset-4 transition hover:text-emerald-900 hover:underline"
+                >
+                  Ingresar al panel de líderes
+                </button>
+              </p>
+            )}
           </TabsContent>
 
           {showItinerantTab && (
@@ -324,7 +302,18 @@ function AgendaApp() {
                   </Button>
                 </div>
               ) : (
-                <AdminLogin onSignIn={signIn} />
+                <div>
+                  <AdminLogin onSignIn={signIn} />
+                  <p className="mt-6 text-center text-sm text-slate-600">
+                    <button
+                      type="button"
+                      onClick={() => setTab("solicitar")}
+                      className="font-medium text-emerald-700 underline-offset-4 transition hover:text-emerald-900 hover:underline"
+                    >
+                      Volver a solicitar una cita
+                    </button>
+                  </p>
+                </div>
               )}
             </TabsContent>
           )}
@@ -332,8 +321,19 @@ function AgendaApp() {
       </main>
 
       <footer className="border-t border-slate-200 bg-white/60 py-6 text-center text-xs text-slate-500">
-        Centro de Atención FamilySearch · Estaca Posadas · Sistema interno de
-        agenda
+        <div className="mx-auto flex max-w-4xl flex-col items-center justify-center gap-2 px-6 sm:flex-row sm:gap-3">
+          <span>Centro de Atención FamilySearch — Estaca Posadas</span>
+          <span className="hidden text-slate-300 sm:inline" aria-hidden="true">
+            ·
+          </span>
+          <button
+            type="button"
+            onClick={openLeadersPanel}
+            className="font-medium text-emerald-700 underline-offset-4 transition hover:text-emerald-900 hover:underline"
+          >
+            Panel de líderes
+          </button>
+        </div>
       </footer>
     </div>
   );

@@ -25,12 +25,10 @@ import {
   CheckCircle2,
   Edit3,
   Loader2,
-  MapPin,
   MessageCircle,
   Phone,
   Save,
   Search,
-  User,
   XCircle,
 } from "lucide-react";
 import type {
@@ -584,26 +582,25 @@ export default function RequestForm({
 
   return (
     <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
-      <TabsList className="mb-6 h-auto flex-wrap justify-start gap-1 rounded-xl bg-white p-1 shadow-sm ring-1 ring-slate-200">
+      <TabsList className="mx-auto mb-6 grid h-12 w-full max-w-2xl grid-cols-2 rounded-xl bg-white p-1 shadow-sm ring-1 ring-slate-200">
         <TabsTrigger
           value="cdhf"
-          className="h-10 gap-2 rounded-lg px-4 text-sm font-semibold data-[state=active]:bg-emerald-700 data-[state=active]:text-white"
+          className="h-10 gap-2 rounded-lg px-3 text-sm font-semibold data-[state=active]:bg-emerald-700 data-[state=active]:text-white sm:px-4"
         >
-          <CalendarPlus className="h-4 w-4" />
-          Solicitar CdHF
+          <CalendarPlus className="h-4 w-4 shrink-0" />
+          <span className="truncate">Solicitar cita</span>
         </TabsTrigger>
         <TabsTrigger
           value="manage"
-          className="h-10 gap-2 rounded-lg px-4 text-sm font-semibold data-[state=active]:bg-emerald-700 data-[state=active]:text-white"
+          className="h-10 gap-2 rounded-lg px-3 text-sm font-semibold data-[state=active]:bg-emerald-700 data-[state=active]:text-white sm:px-4"
         >
-          <Phone className="h-4 w-4" />
-          Gestionar mi cita
+          <Phone className="h-4 w-4 shrink-0" />
+          <span className="truncate">Consultar por teléfono</span>
         </TabsTrigger>
       </TabsList>
 
       <TabsContent value="cdhf">
-        <div className="grid gap-6 lg:grid-cols-3">
-          <div className="space-y-6 lg:col-span-2">
+        <div className="mx-auto w-full max-w-2xl space-y-6">
             {createdCdhf && (
               <Card className="rounded-2xl border-emerald-300 bg-emerald-50 shadow-md">
                 <CardHeader>
@@ -663,7 +660,7 @@ export default function RequestForm({
                   <p className="text-sm text-emerald-900/80">
                     Su cita quedó registrada como <strong>pendiente</strong> de
                     confirmación. Para consultar, modificar o cancelar su cita,
-                    ingrese su número de teléfono en «Gestionar mi cita».
+                    ingrese su número de teléfono en «Consultar por teléfono».
                   </p>
                   <div className="flex flex-col gap-2 sm:flex-row">
                     <a
@@ -701,11 +698,11 @@ export default function RequestForm({
               <CardHeader className="border-b border-slate-100">
                 <CardTitle className="flex items-center gap-2 font-serif text-xl text-emerald-900">
                   <CalendarPlus className="h-5 w-5 text-emerald-700" />
-                  Nueva solicitud de cita CdHF
+                  Solicitar una cita
                 </CardTitle>
                 <CardDescription>
-                  Complete los datos para reservar una cita en el Centro de
-                  Historia Familiar.
+                  Reserve su turno en el Centro (presencial) u online por
+                  videollamada.
                 </CardDescription>
               </CardHeader>
               <CardContent className="pt-6">
@@ -746,49 +743,11 @@ export default function RequestForm({
                 </form>
               </CardContent>
             </Card>
-          </div>
-
-          <div className="space-y-6">
-            <Card className="rounded-2xl border-amber-200 bg-amber-50 shadow-sm">
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2 font-serif text-lg text-amber-900">
-                  <MapPin className="h-5 w-5 text-amber-700" />
-                  Centro de Historia Familiar
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-2 text-sm text-amber-900/90">
-                <p className="font-semibold">FamilySearch · Estaca Posadas</p>
-                <p>
-                  Atención de consultas genealógicas, indexación y apoyo a
-                  consultores.
-                </p>
-                <p className="pt-2 text-xs text-amber-800/80">
-                  Las citas itinerantes se coordinan con los líderes de estaca.
-                </p>
-              </CardContent>
-            </Card>
-
-            <Card className="rounded-2xl border-slate-200 bg-white shadow-sm">
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2 font-serif text-lg text-slate-800">
-                  <User className="h-5 w-5 text-emerald-700" />
-                  ¿Qué necesito?
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-3 text-sm text-slate-600">
-                <p>· Día y hora preferida para la cita.</p>
-                <p>· Modalidad presencial o en línea.</p>
-                <p>· Nombre, teléfono y llamamiento.</p>
-                <p>· Si cuenta con cuenta LDS y cuántas personas asistirán.</p>
-              </CardContent>
-            </Card>
-          </div>
         </div>
       </TabsContent>
 
       <TabsContent value="manage">
-        <div className="grid gap-6 lg:grid-cols-3">
-          <div className="space-y-6 lg:col-span-2">
+        <div className="mx-auto w-full max-w-2xl space-y-6">
             <Card className="rounded-2xl border-emerald-900/10 bg-white shadow-md">
               <CardHeader className="border-b border-slate-100">
                 <CardTitle className="flex items-center gap-2 font-serif text-xl text-emerald-900">
@@ -1100,32 +1059,6 @@ export default function RequestForm({
                 })}
               </div>
             ) : null}
-          </div>
-
-          <div className="space-y-6">
-            <Card className="rounded-2xl border-slate-200 bg-white shadow-sm">
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2 font-serif text-lg text-slate-800">
-                  <Phone className="h-5 w-5 text-emerald-700" />
-                  Sobre la gestión por teléfono
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-3 text-sm text-slate-600">
-                <p>
-                  Puede consultar sus citas CdHF con el mismo número de teléfono
-                  que ingresó al solicitarlas. No necesita recordar ningún
-                  código.
-                </p>
-                <p>
-                  Desde aquí puede modificar los datos de una cita activa o
-                  cancelarla indicando el motivo.
-                </p>
-                <p>
-                  Las citas canceladas se conservan con su motivo registrado.
-                </p>
-              </CardContent>
-            </Card>
-          </div>
         </div>
       </TabsContent>
     </Tabs>
