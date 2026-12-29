@@ -6,6 +6,8 @@ export type AppointmentKind = "cdhf" | "itinerant";
 export type BlockedScope = "cdhf" | "itinerant" | "both";
 export type Modality = "in_person" | "online";
 export type AppointmentStatus = "pending" | "confirmed" | "cancelled";
+export type BookingType = "individual" | "group";
+export type LdsAccountStatus = "yes" | "no" | "forgot_credentials";
 
 export interface Profile {
   id: string;
@@ -49,6 +51,9 @@ export interface CdhfAppointment {
   management_code: string;
   cancellation_reason: string | null;
   created_at: string;
+  booking_type?: BookingType | null;
+  organization?: string | null;
+  lds_account_status?: LdsAccountStatus | null;
 }
 
 export interface ItinerantAppointment {
@@ -145,8 +150,11 @@ export interface Database {
           full_name: string;
           phone: string;
           has_lds_account?: boolean;
-          calling: string;
+          calling?: string | null;
           people_count?: number;
+          booking_type?: BookingType | null;
+          organization?: string | null;
+          lds_account_status?: LdsAccountStatus | null;
           status?: AppointmentStatus;
           management_code?: string;
           cancellation_reason?: string | null;

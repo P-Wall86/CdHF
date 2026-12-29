@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Card,
   CardContent,
@@ -36,21 +36,24 @@ import {
 import type {
   AppointmentStatus,
   BlockedDate,
+  BookingType,
   CdhfAppointment,
+  LdsAccountStatus,
   Modality,
 } from "@/types/database";
 import type {
   CdhfAppointmentInput,
   CdhfAppointmentPublicUpdate,
   CdhfAppointmentsResult,
+  CdhfOccupiedSlot,
 } from "@/hooks/useCdhfAppointments";
+import { getCdhfTimeCardsForDate } from "@/utils/cdhfSlots";
 import {
   cdhfSlotKey,
   formatDateDMY,
   getBookedCdhfSlotKeys,
   getCdhfSlotsForDate,
   getUpcomingCdhfDates,
-  isCdhfTimeValidForDate,
   monthKeyFromDate,
   monthLabel,
   parseLocalDate,
@@ -74,12 +77,13 @@ interface Props {
     phone: string,
     reason: string
   ) => Promise<CdhfAppointmentsResult<CdhfAppointment>>;
-  bookedAppointments?: CdhfAppointment[];
+  bookedAppointments?: CdhfOccupiedSlot[];
   blockedDates?: BlockedDate[];
+  onFetchOccupiedSlots?: (
+    fromDate?: string,
+    toDate?: string
+  ) => Promise<CdhfAppointmentsResult<CdhfOccupiedSlot[]>>;
 }
-
-type BookingType = "individual" | "group";
-type LdsAccountChoice = "yes" | "no" | "forgot";
 
 interface CdhfForm {
   date: string;
@@ -87,7 +91,7 @@ interface CdhfForm {
   modality: Modality;
   full_name: string;
   phone: string;
-  ldsAccount: LdsAccountChoice;
+  ldsAccount: LdsAccountStatus;
   calling: string;
   bookingType: BookingType;
   organization: string;
@@ -103,15 +107,22 @@ const CDHF_GROUP_ORGANIZATIONS: readonly string[] = [
   "Cuórum de Élderes",
 ];
 
-const CDHF_GROUP_PEOPLE_COUNTS: readonly string[] = Array.from(
-  { length: 19 },
-  (_, index) => String(index + 2)
-);
+const CDHF_MAX_PEOPLE = 10;
 
-const ldsAccountLabels: Record<LdsAccountChoice, string> = {
+const ldsAccountLabels: Record<LdsAccountStatus, string> = {
   yes: "Sí, tengo cuenta",
   no: "No, no tengo cuenta",
-  forgot: "No recuerdo usuario o contraseña",
+  forgot_credentials: "No recuerdo usuario o contraseña",
+};
+
+const bookingTypeLabels: Record<BookingType, string> = {
+  individual: "Cita individual",
+  group: "Cita en grupo",
+};
+
+const bookingTypeMessageLabels: Record<BookingType, string> = {
+  individual: "Individual",
+  group: "Grupo",
 };
 
 const emptyCdhfForm: CdhfForm = {
@@ -144,39 +155,23 @@ const statusStyles: Record<AppointmentStatus, string> = {
   cancelled: "border-rose-200 bg-rose-50 text-rose-700",
 };
 
-const GROUP_TAG_REGEX = /\[Grupo:\s*([^\]]+)\]/;
-const LDS_FORGOT_TAG = "[LDS: no recuerda usuario o contraseña]";
+// Tags used by older rows that stored group/LDS extras inside `calling`.
+// Only read for backward compatibility; new saves always write dedicated columns.
+const LEGACY_GROUP_TAG_REGEX = /\[Grupo:\s*([^\]]+)\]/;
+const LEGACY_LDS_FORGOT_TAG = "[LDS: no recuerda usuario o contraseña]";
 
-/**
- * Encodes group/LDS extras into the existing `calling` text column so no
- * unmigrated Supabase columns are needed. Plain individual bookings with a
- * standard Sí/No answer keep their exact legacy `calling` string untouched.
- */
-function buildCallingPayload(form: CdhfForm): string {
-  const parts: string[] = [];
-  const base = form.calling.trim();
-  if (base) parts.push(base);
-  if (form.bookingType === "group" && form.organization.trim()) {
-    parts.push(`[Grupo: ${form.organization.trim()}]`);
-  }
-  if (form.ldsAccount === "forgot") {
-    parts.push(LDS_FORGOT_TAG);
-  }
-  return parts.join(" ");
-}
-
-function parseCallingMetadata(rawCalling: string): {
+function parseLegacyCallingTags(rawCalling: string): {
   baseCalling: string;
   organization: string;
   isGroup: boolean;
   hasForgotLdsTag: boolean;
 } {
   const raw = (rawCalling ?? "").trim();
-  const groupMatch = GROUP_TAG_REGEX.exec(raw);
-  const hasForgotLdsTag = raw.includes(LDS_FORGOT_TAG);
+  const groupMatch = LEGACY_GROUP_TAG_REGEX.exec(raw);
+  const hasForgotLdsTag = raw.includes(LEGACY_LDS_FORGOT_TAG);
   const baseCalling = raw
-    .replace(GROUP_TAG_REGEX, "")
-    .replace(LDS_FORGOT_TAG, "")
+    .replace(LEGACY_GROUP_TAG_REGEX, "")
+    .replace(LEGACY_LDS_FORGOT_TAG, "")
     .replace(/\s{2,}/g, " ")
     .trim();
 
@@ -188,24 +183,99 @@ function parseCallingMetadata(rawCalling: string): {
   };
 }
 
-function getAppointmentLdsLabel(appointment: CdhfAppointment): string {
-  if (appointment.has_lds_account) return ldsAccountLabels.yes;
-  return parseCallingMetadata(appointment.calling).hasForgotLdsTag
-    ? ldsAccountLabels.forgot
-    : ldsAccountLabels.no;
+function getAppointmentBookingType(appointment: CdhfAppointment): BookingType {
+  if (
+    appointment.booking_type === "group" ||
+    appointment.booking_type === "individual"
+  ) {
+    return appointment.booking_type;
+  }
+  const legacy = parseLegacyCallingTags(appointment.calling);
+  return legacy.isGroup || appointment.people_count > 1
+    ? "group"
+    : "individual";
 }
 
-function getAppointmentCallingLabel(appointment: CdhfAppointment): string {
-  const meta = parseCallingMetadata(appointment.calling);
-  if (meta.organization) {
-    return meta.baseCalling
-      ? `${meta.baseCalling} · ${meta.organization}`
-      : meta.organization;
+function getAppointmentOrganization(
+  appointment: CdhfAppointment
+): string | null {
+  const direct = appointment.organization?.trim();
+  if (direct) return direct;
+  const legacy = parseLegacyCallingTags(appointment.calling);
+  return legacy.organization || null;
+}
+
+function getAppointmentLdsStatus(
+  appointment: CdhfAppointment
+): LdsAccountStatus {
+  if (
+    appointment.lds_account_status === "yes" ||
+    appointment.lds_account_status === "no" ||
+    appointment.lds_account_status === "forgot_credentials"
+  ) {
+    return appointment.lds_account_status;
   }
-  return meta.baseCalling || "—";
+  if (appointment.has_lds_account) return "yes";
+  const legacy = parseLegacyCallingTags(appointment.calling);
+  return legacy.hasForgotLdsTag ? "forgot_credentials" : "no";
+}
+
+function getAppointmentLdsLabel(appointment: CdhfAppointment): string {
+  return ldsAccountLabels[getAppointmentLdsStatus(appointment)];
+}
+
+function getAppointmentPeopleCount(appointment: CdhfAppointment): number {
+  if (getAppointmentBookingType(appointment) === "individual") return 1;
+  const raw = Number(appointment.people_count);
+  if (!Number.isFinite(raw)) return 2;
+  return Math.min(CDHF_MAX_PEOPLE, Math.max(2, Math.trunc(raw)));
+}
+
+function getAppointmentSlotLabel(appointment: CdhfAppointment): string {
+  const normalized = formatTime(appointment.time);
+  if (!normalized) return "—";
+  const card = getCdhfTimeCardsForDate(appointment.date).find(
+    (item) => item.value === normalized
+  );
+  return card?.label ?? normalized;
+}
+
+function formatCdhfSlotWithHs(appointment: CdhfAppointment): string {
+  const label = getAppointmentSlotLabel(appointment);
+  return label === "—" ? label : `${label} hs`;
+}
+
+function normalizeWhatsAppPhone(rawPhone: string): string | null {
+  const raw = rawPhone.trim();
+  if (!raw) return null;
+  let digits = raw.replace(/\D/g, "");
+  if (!digits) return null;
+
+  const explicitInternational =
+    raw.startsWith("+") || digits.startsWith("00");
+  if (digits.startsWith("00")) digits = digits.slice(2);
+  if (!digits) return null;
+  if (!explicitInternational) digits = digits.replace(/^0+/, "");
+  if (!digits) return null;
+
+  // Argentina (Estaca Posadas): wa.me requires 54 9 <area code + number>.
+  if (digits.startsWith("549")) {
+    return digits.length >= 12 && digits.length <= 15 ? digits : null;
+  }
+  if (digits.startsWith("54") && digits.length === 12) {
+    return `549${digits.slice(2)}`;
+  }
+  if (!explicitInternational) {
+    if (digits.length === 10) return `549${digits}`;
+    if (digits.length === 11 && digits.startsWith("9")) {
+      return `549${digits.slice(1)}`;
+    }
+  }
+  return digits.length >= 10 && digits.length <= 15 ? digits : null;
 }
 
 function buildCdhfPayload(form: CdhfForm): CdhfAppointmentInput {
+  const isGroup = form.bookingType === "group";
   return {
     date: form.date,
     time: form.time,
@@ -213,9 +283,11 @@ function buildCdhfPayload(form: CdhfForm): CdhfAppointmentInput {
     full_name: form.full_name.trim(),
     phone: form.phone.trim(),
     has_lds_account: form.ldsAccount === "yes",
-    calling: buildCallingPayload(form),
-    people_count:
-      form.bookingType === "individual" ? 1 : Number(form.people_count),
+    lds_account_status: form.ldsAccount,
+    calling: form.calling.trim() || null,
+    booking_type: form.bookingType,
+    organization: isGroup ? form.organization.trim() || null : null,
+    people_count: isGroup ? Number(form.people_count) : 1,
   };
 }
 
@@ -247,61 +319,86 @@ function sortCdhfAppointments(
 }
 
 function appointmentToCdhfForm(appointment: CdhfAppointment): CdhfForm {
-  const meta = parseCallingMetadata(appointment.calling);
-  const bookingType: BookingType =
-    meta.isGroup || appointment.people_count > 1 ? "group" : "individual";
+  const legacy = parseLegacyCallingTags(appointment.calling);
+  const bookingType = getAppointmentBookingType(appointment);
   return {
     date: appointment.date,
     time: formatTime(appointment.time),
     modality: appointment.modality,
     full_name: appointment.full_name,
     phone: appointment.phone,
-    ldsAccount: appointment.has_lds_account
-      ? "yes"
-      : meta.hasForgotLdsTag
-        ? "forgot"
-        : "no",
-    calling: meta.baseCalling,
+    ldsAccount: getAppointmentLdsStatus(appointment),
+    calling: legacy.baseCalling,
     bookingType,
-    organization: meta.organization,
+    organization: getAppointmentOrganization(appointment) ?? "",
     people_count:
       bookingType === "individual"
         ? "1"
-        : String(Math.max(2, appointment.people_count)),
+        : String(
+            Math.min(CDHF_MAX_PEOPLE, Math.max(2, appointment.people_count))
+          ),
   };
 }
 
-function buildWhatsAppReceiptUrl(appointment: CdhfAppointment): string {
-  const text = [
+function buildWhatsAppReceiptMessage(appointment: CdhfAppointment): string {
+  const bookingType = getAppointmentBookingType(appointment);
+  const organization = getAppointmentOrganization(appointment);
+  const lines = [
     "Comprobante de solicitud de cita CdHF",
     `Nombre: ${appointment.full_name}`,
+    `Tipo de cita: ${bookingTypeMessageLabels[bookingType]}`,
+  ];
+  if (bookingType === "group" && organization) {
+    lines.push(`Organización: ${organization}`);
+  }
+  lines.push(
+    `Cuenta LDS: ${getAppointmentLdsLabel(appointment)}`,
     `Día: ${formatDateDMY(appointment.date)}`,
-    `Hora: ${formatTime(appointment.time)} hs`,
-    `Modalidad: ${modalityLabels[appointment.modality]}`,
-    "Centro FamilySearch · Estaca Posadas",
-  ].join("\n");
-  return `https://wa.me/?text=${encodeURIComponent(text)}`;
+    `Horario: ${formatCdhfSlotWithHs(appointment)}`,
+    `Personas: ${getAppointmentPeopleCount(appointment)}`,
+    `Estado: ${statusLabels[appointment.status] ?? appointment.status}`,
+    `Código de gestión: ${appointment.management_code}`,
+    `Consulta por teléfono: ${appointment.phone}`,
+    "Centro FamilySearch · Estaca Posadas"
+  );
+  return lines.join("\n");
+}
+
+function buildWhatsAppReceiptUrl(
+  appointment: CdhfAppointment,
+  phoneOverride?: string | null
+): string {
+  const text = encodeURIComponent(buildWhatsAppReceiptMessage(appointment));
+  const target = phoneOverride ?? normalizeWhatsAppPhone(appointment.phone);
+  return target
+    ? `https://wa.me/${target}?text=${text}`
+    : `https://wa.me/?text=${text}`;
+}
+
+function buildWhatsAppGenericReceiptUrl(appointment: CdhfAppointment): string {
+  return `https://wa.me/?text=${encodeURIComponent(
+    buildWhatsAppReceiptMessage(appointment)
+  )}`;
 }
 
 function validateCdhfForm(form: CdhfForm): FormErrors {
   const errors: FormErrors = {};
   if (!form.full_name.trim()) errors.full_name = "Ingrese el nombre.";
   if (!form.phone.trim()) errors.phone = "Ingrese un teléfono de contacto.";
-  if (form.bookingType === "individual" && !form.calling.trim()) {
-    errors.calling = "Ingrese el llamamiento.";
-  }
   if (form.bookingType === "group" && !form.organization.trim()) {
     errors.organization = "Seleccione la organización.";
   }
 
-  const peopleCount =
-    form.bookingType === "individual" ? 1 : Number(form.people_count);
+  const isGroup = form.bookingType === "group";
+  const peopleCount = isGroup ? Number(form.people_count) : 1;
   if (
     !Number.isInteger(peopleCount) ||
     peopleCount < 1 ||
-    (form.bookingType === "group" && peopleCount < 2)
+    (isGroup && (peopleCount < 2 || peopleCount > CDHF_MAX_PEOPLE))
   ) {
-    errors.people_count = "Seleccione una cantidad válida de personas.";
+    errors.people_count = isGroup
+      ? `Seleccione entre 2 y ${CDHF_MAX_PEOPLE} personas.`
+      : "Seleccione una cantidad válida de personas.";
   }
 
   if (!form.date) {
@@ -313,7 +410,11 @@ function validateCdhfForm(form: CdhfForm): FormErrors {
 
   if (!form.time) {
     errors.time = "Seleccione un horario disponible.";
-  } else if (!isCdhfTimeValidForDate(form.date, form.time)) {
+  } else if (
+    !getCdhfTimeCardsForDate(form.date).some(
+      (card) => card.value === form.time.slice(0, 5)
+    )
+  ) {
     errors.time =
       "El horario seleccionado no corresponde a la temporada de la fecha elegida.";
   }
@@ -346,15 +447,21 @@ function CdhfFields({
   knownAppointments,
   blockedDates,
   excludeAppointmentId,
+  availabilityError,
+  availabilityLoading,
+  onRetryAvailability,
 }: {
   idPrefix: string;
   form: CdhfForm;
   errors: FormErrors;
   disabled?: boolean;
   onPatch: (patch: Partial<CdhfForm>) => void;
-  knownAppointments: CdhfAppointment[];
+  knownAppointments: CdhfOccupiedSlot[];
   blockedDates: BlockedDate[];
   excludeAppointmentId?: string;
+  availabilityError?: string | null;
+  availabilityLoading?: boolean;
+  onRetryAvailability?: () => void;
 }) {
   const todayKey = useMemo(() => toLocalDateKey(new Date()), []);
   const occupiedKeys = useMemo(
@@ -389,7 +496,7 @@ function CdhfFields({
   );
 
   const isGroup = form.bookingType === "group";
-  const daySlots = getCdhfSlotsForDate(form.date);
+  const timeCards = getCdhfTimeCardsForDate(form.date);
 
   const handleBookingTypeChange = (nextType: BookingType) => {
     if (nextType === "individual") {
@@ -402,7 +509,7 @@ function CdhfFields({
       organization: form.organization || CDHF_GROUP_ORGANIZATIONS[0],
       people_count:
         Number.isInteger(currentCount) && currentCount >= 2
-          ? String(currentCount)
+          ? String(Math.min(CDHF_MAX_PEOPLE, currentCount))
           : "2",
     });
   };
@@ -411,7 +518,9 @@ function CdhfFields({
     if (blockedDateSet.has(dateKey)) return;
     const canKeepTime =
       Boolean(form.time) &&
-      isCdhfTimeValidForDate(dateKey, form.time) &&
+      getCdhfTimeCardsForDate(dateKey).some(
+        (card) => card.value === form.time.slice(0, 5)
+      ) &&
       !occupiedKeys.has(cdhfSlotKey(dateKey, form.time));
     onPatch({
       date: dateKey,
@@ -490,22 +599,19 @@ function CdhfFields({
               <Label htmlFor={`${idPrefix}-people-count`}>
                 Cantidad de personas
               </Label>
-              <Select
+              <Input
+                id={`${idPrefix}-people-count`}
+                type="number"
+                min={2}
+                max={10}
+                step={1}
                 value={form.people_count}
-                onValueChange={(value) => onPatch({ people_count: value })}
+                onChange={(e) => onPatch({ people_count: e.target.value })}
                 disabled={disabled}
-              >
-                <SelectTrigger id={`${idPrefix}-people-count`}>
-                  <SelectValue placeholder="Seleccione cantidad" />
-                </SelectTrigger>
-                <SelectContent>
-                  {CDHF_GROUP_PEOPLE_COUNTS.map((count) => (
-                    <SelectItem key={count} value={count}>
-                      {count} personas
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              />
+              <p className="text-xs text-slate-500">
+                Máximo {CDHF_MAX_PEOPLE} personas.
+              </p>
               {errors.people_count && (
                 <p className="text-xs text-rose-600">{errors.people_count}</p>
               )}
@@ -549,46 +655,25 @@ function CdhfFields({
         </div>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2">
-        <div className="space-y-2">
-          <Label htmlFor={`${idPrefix}-calling`}>
-            {isGroup ? "Llamamiento (opcional)" : "Llamamiento"}
-          </Label>
-          <Input
-            id={`${idPrefix}-calling`}
-            placeholder={
-              isGroup
-                ? "Ej. Coordinador del grupo (opcional)"
-                : "Ej. Élder, Consultor de templo"
-            }
-            value={form.calling}
-            onChange={(e) => onPatch({ calling: e.target.value })}
-            disabled={disabled}
-          />
-          {errors.calling && (
-            <p className="text-xs text-rose-600">{errors.calling}</p>
-          )}
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor={`${idPrefix}-modality`}>Modalidad</Label>
-          <Select
-            value={form.modality}
-            onValueChange={(value) =>
-              onPatch({ modality: value as Modality })
-            }
-            disabled={disabled}
-          >
-            <SelectTrigger id={`${idPrefix}-modality`}>
-              <SelectValue placeholder="Seleccione una modalidad" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="in_person">
-                {modalityLabels.in_person}
-              </SelectItem>
-              <SelectItem value="online">{modalityLabels.online}</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
+      <div className="space-y-2">
+        <Label htmlFor={`${idPrefix}-modality`}>Modalidad</Label>
+        <Select
+          value={form.modality}
+          onValueChange={(value) =>
+            onPatch({ modality: value as Modality })
+          }
+          disabled={disabled}
+        >
+          <SelectTrigger id={`${idPrefix}-modality`}>
+            <SelectValue placeholder="Seleccione una modalidad" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="in_person">
+              {modalityLabels.in_person}
+            </SelectItem>
+            <SelectItem value="online">{modalityLabels.online}</SelectItem>
+          </SelectContent>
+        </Select>
       </div>
 
       <div className="space-y-2.5">
@@ -600,7 +685,7 @@ function CdhfFields({
           role="radiogroup"
           aria-label="Cuenta LDS"
         >
-          {(Object.keys(ldsAccountLabels) as LdsAccountChoice[]).map(
+          {(Object.keys(ldsAccountLabels) as LdsAccountStatus[]).map(
             (choice) => (
               <label
                 key={choice}
@@ -634,6 +719,33 @@ function CdhfFields({
           </p>
         </div>
 
+        {availabilityError && (
+          <div className="flex flex-col gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-start gap-2">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+              <span>{availabilityError}</span>
+            </div>
+            {onRetryAvailability && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="shrink-0 border-amber-300 bg-white text-amber-900 hover:bg-amber-100"
+                disabled={availabilityLoading}
+                onClick={onRetryAvailability}
+              >
+                Reintentar
+              </Button>
+            )}
+          </div>
+        )}
+        {availabilityLoading && (
+          <span className="flex items-center gap-1 text-xs text-slate-500">
+            <Loader2 className="h-3 w-3 animate-spin" />
+            Verificando disponibilidad de horarios CdHF...
+          </span>
+        )}
+
         <div className="space-y-4">
           {dateGroups.map((group) => (
             <div key={group.label} className="space-y-2">
@@ -643,13 +755,15 @@ function CdhfFields({
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                 {group.dates.map((dateKey) => {
                   const local = parseLocalDate(dateKey);
-                  const slotsForDay = getCdhfSlotsForDate(dateKey);
+                  const cardsForDay = getCdhfTimeCardsForDate(dateKey);
                   const isBlocked = blockedDateSet.has(dateKey);
+                  const isAvailabilityUnknown = Boolean(availabilityError);
                   const isUnavailable =
                     isBlocked ||
-                    slotsForDay.length === 0 ||
-                    slotsForDay.every((slot) =>
-                      occupiedKeys.has(cdhfSlotKey(dateKey, slot.value))
+                    isAvailabilityUnknown ||
+                    cardsForDay.length === 0 ||
+                    cardsForDay.every((card) =>
+                      occupiedKeys.has(cdhfSlotKey(dateKey, card.value))
                     );
                   const isSelected = form.date === dateKey;
                   return (
@@ -694,7 +808,11 @@ function CdhfFields({
                               : "text-emerald-700"
                         }`}
                       >
-                        {isUnavailable ? "No disponible" : "Disponible"}
+                        {isAvailabilityUnknown
+                          ? "Sin verificar"
+                          : isUnavailable
+                            ? "No disponible"
+                            : "Disponible"}
                       </span>
                     </button>
                   );
@@ -717,27 +835,28 @@ function CdhfFields({
               Esta fecha está bloqueada por administración. Seleccione otra
               fecha disponible.
             </p>
-          ) : daySlots.length === 0 ? (
+          ) : timeCards.length === 0 ? (
             <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs text-amber-900">
               La fecha actual del registro ({formatDateDMY(form.date)}) no está
               entre los días habilitados. Seleccione una tarjeta de miércoles,
               jueves o viernes para continuar.
             </p>
           ) : (
-            <div className="flex flex-wrap gap-2">
-              {daySlots.map((slot) => {
+            <div className="grid gap-2 sm:grid-cols-3">
+              {timeCards.map((card) => {
                 const isTaken =
                   blockedDateSet.has(form.date) ||
-                  occupiedKeys.has(cdhfSlotKey(form.date, slot.value));
-                const isSelected = form.time === slot.value;
+                  Boolean(availabilityError) ||
+                  occupiedKeys.has(cdhfSlotKey(form.date, card.value));
+                const isSelected = form.time === card.value;
                 return (
                   <button
-                    key={slot.value}
+                    key={card.value}
                     type="button"
                     disabled={disabled || isTaken}
                     aria-pressed={isSelected}
-                    onClick={() => onPatch({ time: slot.value })}
-                    className={`flex flex-col items-center rounded-xl border px-4 py-2 transition ${
+                    onClick={() => onPatch({ time: card.value })}
+                    className={`flex flex-col items-center rounded-xl border px-3 py-3 transition ${
                       isTaken
                         ? "cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400"
                         : isSelected
@@ -745,7 +864,7 @@ function CdhfFields({
                           : "border-emerald-300 bg-white text-emerald-900 hover:border-emerald-500 hover:bg-emerald-50"
                     }`}
                   >
-                    <span className="text-sm font-semibold">{slot.label}</span>
+                    <span className="text-sm font-semibold">{card.label}</span>
                     <span
                       className={`text-[11px] font-medium ${
                         isTaken
@@ -755,7 +874,11 @@ function CdhfFields({
                             : "text-emerald-700"
                       }`}
                     >
-                      {isTaken ? "Ocupado" : "Disponible"}
+                      {availabilityError
+                        ? "Sin verificar"
+                        : isTaken
+                          ? "No disponible"
+                          : "Disponible"}
                     </span>
                   </button>
                 );
@@ -801,8 +924,73 @@ export default function RequestForm({
   onCancelCdhf,
   bookedAppointments = [],
   blockedDates = [],
+  onFetchOccupiedSlots,
 }: Props) {
   const [activeTab, setActiveTab] = useState("cdhf");
+  const todayKey = useMemo(() => toLocalDateKey(new Date()), []);
+  const availabilityRange = useMemo(() => {
+    const upcoming = getUpcomingCdhfDates(12, todayKey);
+    return {
+      from: todayKey,
+      to: upcoming[upcoming.length - 1] ?? todayKey,
+    };
+  }, [todayKey]);
+  const [fetchedOccupiedSlots, setFetchedOccupiedSlots] = useState<
+    CdhfOccupiedSlot[]
+  >([]);
+  const [availabilityLoading, setAvailabilityLoading] = useState(false);
+  const [availabilityError, setAvailabilityError] = useState<string | null>(
+    null
+  );
+
+  const refreshAvailability = useCallback(
+    async (
+      fromDate: string = availabilityRange.from,
+      toDate: string = availabilityRange.to
+    ): Promise<CdhfAppointmentsResult<CdhfOccupiedSlot[]>> => {
+      if (!onFetchOccupiedSlots) {
+        return { data: [], error: null };
+      }
+      setAvailabilityLoading(true);
+      try {
+        const result = await onFetchOccupiedSlots(fromDate, toDate);
+        if (result.error || !result.data) {
+          const message =
+            result.error ??
+            "No se pudo verificar la disponibilidad de horarios CdHF. Intente nuevamente.";
+          setAvailabilityError(message);
+          return { data: null, error: message };
+        }
+        setFetchedOccupiedSlots((prev) => {
+          const byId = new Map(prev.map((item) => [item.id, item]));
+          for (const item of prev) {
+            if (item.date >= fromDate && item.date <= toDate) {
+              byId.delete(item.id);
+            }
+          }
+          for (const item of result.data ?? []) {
+            if (item.status !== "cancelled") byId.set(item.id, item);
+          }
+          return Array.from(byId.values());
+        });
+        setAvailabilityError(null);
+        return { data: result.data, error: null };
+      } catch {
+        const message =
+          "No se pudo conectar para verificar la disponibilidad de horarios CdHF. Intente nuevamente.";
+        setAvailabilityError(message);
+        return { data: null, error: message };
+      } finally {
+        setAvailabilityLoading(false);
+      }
+    },
+    [availabilityRange.from, availabilityRange.to, onFetchOccupiedSlots]
+  );
+
+  useEffect(() => {
+    if (!onFetchOccupiedSlots) return;
+    void refreshAvailability();
+  }, [onFetchOccupiedSlots, refreshAvailability]);
 
   // Public CdHF request
   const [cdhfForm, setCdhfForm] = useState<CdhfForm>(emptyCdhfForm);
@@ -844,12 +1032,18 @@ export default function RequestForm({
   };
 
   const knownAppointments = useMemo(() => {
-    const byId = new Map<string, CdhfAppointment>();
+    const byId = new Map<string, CdhfOccupiedSlot>();
     for (const item of bookedAppointments) byId.set(item.id, item);
+    for (const item of fetchedOccupiedSlots) byId.set(item.id, item);
     for (const item of managedAppointments) byId.set(item.id, item);
     for (const item of localBookedAppointments) byId.set(item.id, item);
     return Array.from(byId.values());
-  }, [bookedAppointments, managedAppointments, localBookedAppointments]);
+  }, [
+    bookedAppointments,
+    fetchedOccupiedSlots,
+    managedAppointments,
+    localBookedAppointments,
+  ]);
 
   const blockedDateSet = useMemo(
     () =>
@@ -904,6 +1098,11 @@ export default function RequestForm({
       ...validateCdhfForm(cdhfForm),
       ...findDateTimeErrors(cdhfForm),
     };
+    if (availabilityError) {
+      errors.date =
+        availabilityError ??
+        "No se pudo verificar la disponibilidad de horarios CdHF.";
+    }
     setCdhfErrors(errors);
     if (Object.keys(errors).length > 0) return;
 
@@ -912,6 +1111,37 @@ export default function RequestForm({
     setCreatedCdhf(null);
 
     try {
+      // Live re-check right before submitting (same reliability rule as
+      // itinerant booking): never submit blind if availability can't be read.
+      if (onFetchOccupiedSlots) {
+        const liveCheck = await refreshAvailability(
+          cdhfForm.date,
+          cdhfForm.date
+        );
+        if (!liveCheck.data || liveCheck.error) {
+          const message =
+            liveCheck.error ??
+            "No se pudo verificar la disponibilidad en vivo. Intente nuevamente antes de enviar la solicitud.";
+          setCdhfError(message);
+          setCdhfErrors((prev) => ({
+            ...prev,
+            date: message,
+          }));
+          return;
+        }
+        const liveOccupied = getBookedCdhfSlotKeys([
+          ...knownAppointments,
+          ...liveCheck.data,
+        ]);
+        if (liveOccupied.has(cdhfSlotKey(cdhfForm.date, cdhfForm.time))) {
+          const message =
+            "Ese horario acaba de ser reservado o está ocupado. Elija otro horario.";
+          setCdhfError(message);
+          setCdhfErrors((prev) => ({ ...prev, time: message }));
+          return;
+        }
+      }
+
       const result = await onCreateCdhf(buildCdhfPayload(cdhfForm));
 
       if (result.error || !result.data) {
@@ -921,6 +1151,7 @@ export default function RequestForm({
         setCreatedCdhf(result.data);
         setCdhfForm(emptyCdhfForm);
         setCdhfErrors({});
+        window.scrollTo({ top: 0, behavior: "smooth" });
       }
     } catch {
       setCdhfError("Ocurrió un error inesperado. Intente nuevamente.");
@@ -1024,6 +1255,11 @@ export default function RequestForm({
       ...validateCdhfForm(manageForm),
       ...findDateTimeErrors(manageForm, appointment.id),
     };
+    if (availabilityError) {
+      errors.date =
+        availabilityError ??
+        "No se pudo verificar la disponibilidad de horarios CdHF.";
+    }
     setManageErrors(errors);
     if (Object.keys(errors).length > 0) return;
 
@@ -1032,6 +1268,32 @@ export default function RequestForm({
     setUpdateSuccess(null);
 
     try {
+      if (onFetchOccupiedSlots) {
+        const liveCheck = await refreshAvailability(
+          manageForm.date,
+          manageForm.date
+        );
+        if (!liveCheck.data || liveCheck.error) {
+          const message =
+            liveCheck.error ??
+            "No se pudo verificar la disponibilidad en vivo. Intente nuevamente antes de guardar los cambios.";
+          setUpdateError(message);
+          setManageErrors((prev) => ({ ...prev, date: message }));
+          return;
+        }
+        const liveOccupied = getBookedCdhfSlotKeys(
+          [...knownAppointments, ...liveCheck.data],
+          appointment.id
+        );
+        if (liveOccupied.has(cdhfSlotKey(manageForm.date, manageForm.time))) {
+          const message =
+            "Ese horario ya está ocupado por otra cita. Elija otro horario.";
+          setUpdateError(message);
+          setManageErrors((prev) => ({ ...prev, time: message }));
+          return;
+        }
+      }
+
       const result = await onUpdateCdhf(
         appointment.id,
         appointment.phone,
@@ -1100,6 +1362,17 @@ export default function RequestForm({
     }
   };
 
+  const createdWhatsAppPhone = createdCdhf
+    ? normalizeWhatsAppPhone(createdCdhf.phone)
+    : null;
+  const createdWhatsAppDirectUrl = createdCdhf
+    ? buildWhatsAppReceiptUrl(createdCdhf, createdWhatsAppPhone)
+    : null;
+  const createdWhatsAppGenericUrl = createdCdhf
+    ? buildWhatsAppGenericReceiptUrl(createdCdhf)
+    : null;
+  const showDirectWhatsAppPrimary = Boolean(createdWhatsAppPhone);
+
   return (
     <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
       <TabsList className="mx-auto mb-6 grid h-12 w-full max-w-2xl grid-cols-2 rounded-xl bg-white p-1 shadow-sm ring-1 ring-slate-200">
@@ -1147,9 +1420,9 @@ export default function RequestForm({
                       </strong>
                     </p>
                     <p>
-                      <span className="text-slate-500">Hora: </span>
+                      <span className="text-slate-500">Horario: </span>
                       <strong className="text-slate-800">
-                        {formatTime(createdCdhf.time)} hs
+                        {formatCdhfSlotWithHs(createdCdhf)}
                       </strong>
                     </p>
                     <p>
@@ -1159,15 +1432,24 @@ export default function RequestForm({
                       </strong>
                     </p>
                     <p>
-                      <span className="text-slate-500">Personas: </span>
+                      <span className="text-slate-500">Tipo de cita: </span>
                       <strong className="text-slate-800">
-                        {createdCdhf.people_count}
+                        {bookingTypeLabels[getAppointmentBookingType(createdCdhf)]}
                       </strong>
                     </p>
+                    {getAppointmentBookingType(createdCdhf) === "group" &&
+                      getAppointmentOrganization(createdCdhf) && (
+                        <p>
+                          <span className="text-slate-500">Organización: </span>
+                          <strong className="text-slate-800">
+                            {getAppointmentOrganization(createdCdhf)}
+                          </strong>
+                        </p>
+                      )}
                     <p>
-                      <span className="text-slate-500">Llamamiento: </span>
+                      <span className="text-slate-500">Personas: </span>
                       <strong className="text-slate-800">
-                        {getAppointmentCallingLabel(createdCdhf)}
+                        {getAppointmentPeopleCount(createdCdhf)}
                       </strong>
                     </p>
                     <p>
@@ -1176,26 +1458,62 @@ export default function RequestForm({
                         {getAppointmentLdsLabel(createdCdhf)}
                       </strong>
                     </p>
+                    <p>
+                      <span className="text-slate-500">Estado: </span>
+                      <strong className="text-slate-800">
+                        {statusLabels[createdCdhf.status] ??
+                          createdCdhf.status}
+                      </strong>
+                    </p>
+                    <p>
+                      <span className="text-slate-500">
+                        Código de gestión:{" "}
+                      </span>
+                      <strong className="font-mono text-slate-800">
+                        {createdCdhf.management_code}
+                      </strong>
+                    </p>
                   </div>
                   <p className="text-sm text-emerald-900/80">
                     Su cita quedó registrada como <strong>pendiente</strong> de
                     confirmación. Para consultar, modificar o cancelar su cita,
                     ingrese su número de teléfono en «Consultar por teléfono».
                   </p>
-                  <div className="flex flex-col gap-2 sm:flex-row">
-                    <a
-                      href={buildWhatsAppReceiptUrl(createdCdhf)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className={buttonVariants({
-                        variant: "outline",
-                        className:
-                          "gap-2 border-emerald-300 text-emerald-800 hover:bg-emerald-100",
-                      })}
-                    >
-                      <MessageCircle className="h-4 w-4" />
-                      Guardar comprobante en WhatsApp
-                    </a>
+                  <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+                    {showDirectWhatsAppPrimary && createdWhatsAppDirectUrl && (
+                      <a
+                        href={createdWhatsAppDirectUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className={buttonVariants({
+                          className:
+                            "gap-2 bg-emerald-700 text-white hover:bg-emerald-800",
+                        })}
+                      >
+                        <MessageCircle className="h-4 w-4" />
+                        Enviar a mi WhatsApp
+                      </a>
+                    )}
+                    {createdWhatsAppGenericUrl && (
+                      <a
+                        href={createdWhatsAppGenericUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className={buttonVariants({
+                          variant: showDirectWhatsAppPrimary
+                            ? "outline"
+                            : "default",
+                          className: showDirectWhatsAppPrimary
+                            ? "gap-2 border-emerald-300 text-emerald-800 hover:bg-emerald-100"
+                            : "gap-2 bg-emerald-700 text-white hover:bg-emerald-800",
+                        })}
+                      >
+                        <MessageCircle className="h-4 w-4" />
+                        {showDirectWhatsAppPrimary
+                          ? "Compartir con otro contacto"
+                          : "Compartir por WhatsApp"}
+                      </a>
+                    )}
                     <Button
                       type="button"
                       variant="outline"
@@ -1235,6 +1553,13 @@ export default function RequestForm({
                     onPatch={patchCdhfForm}
                     knownAppointments={knownAppointments}
                     blockedDates={blockedDates}
+                    availabilityError={availabilityError}
+                    availabilityLoading={availabilityLoading}
+                    onRetryAvailability={
+                      onFetchOccupiedSlots
+                        ? () => void refreshAvailability()
+                        : undefined
+                    }
                   />
 
                   <ErrorMessage message={cdhfError} />
@@ -1397,9 +1722,9 @@ export default function RequestForm({
                             </span>
                           </p>
                           <p>
-                            <span className="text-slate-500">Hora: </span>
+                            <span className="text-slate-500">Horario: </span>
                             <span className="font-medium text-slate-800">
-                              {formatTime(appointment.time)} hs
+                              {formatCdhfSlotWithHs(appointment)}
                             </span>
                           </p>
                           <p>
@@ -1409,15 +1734,26 @@ export default function RequestForm({
                             </span>
                           </p>
                           <p>
-                            <span className="text-slate-500">Personas: </span>
+                            <span className="text-slate-500">Tipo de cita: </span>
                             <span className="font-medium text-slate-800">
-                              {appointment.people_count}
+                              {bookingTypeLabels[getAppointmentBookingType(appointment)]}
                             </span>
                           </p>
+                          {getAppointmentBookingType(appointment) === "group" &&
+                            getAppointmentOrganization(appointment) && (
+                              <p>
+                                <span className="text-slate-500">
+                                  Organización:{" "}
+                                </span>
+                                <span className="font-medium text-slate-800">
+                                  {getAppointmentOrganization(appointment)}
+                                </span>
+                              </p>
+                            )}
                           <p>
-                            <span className="text-slate-500">Llamamiento: </span>
+                            <span className="text-slate-500">Personas: </span>
                             <span className="font-medium text-slate-800">
-                              {getAppointmentCallingLabel(appointment)}
+                              {getAppointmentPeopleCount(appointment)}
                             </span>
                           </p>
                           <p>
@@ -1484,6 +1820,13 @@ export default function RequestForm({
                                 knownAppointments={knownAppointments}
                                 blockedDates={blockedDates}
                                 excludeAppointmentId={appointment.id}
+                                availabilityError={availabilityError}
+                                availabilityLoading={availabilityLoading}
+                                onRetryAvailability={
+                                  onFetchOccupiedSlots
+                                    ? () => void refreshAvailability()
+                                    : undefined
+                                }
                               />
                               <ErrorMessage message={updateError} />
                               <div className="flex flex-wrap gap-2">

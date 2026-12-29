@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Card,
   CardContent,
@@ -44,13 +44,16 @@ import {
 } from "lucide-react";
 import type {
   AppointmentStatus,
+  BookingType,
   CdhfAppointment,
   ItinerantAppointment,
+  LdsAccountStatus,
   Modality,
 } from "@/types/database";
 import type {
   CdhfAppointmentUpdate,
   CdhfAppointmentsResult,
+  CdhfOccupiedSlot,
 } from "@/hooks/useCdhfAppointments";
 import type {
   ItinerantAppointmentUpdate,
@@ -63,9 +66,12 @@ import type {
 import CreateUserDialog from "@/components/CreateUserDialog";
 import AuditHistory from "@/components/AuditHistory";
 import { useAuditLogs } from "@/hooks/useAuditLogs";
+import { getCdhfTimeCardsForDate } from "@/utils/cdhfSlots";
 import {
+  cdhfSlotKey,
   currentMonthKey,
   formatDateDMY,
+  getBookedCdhfSlotKeys,
   getItinerantSlotsForDate,
   isItinerantTimeValidForDate,
   monthKeyFromDate,
@@ -74,6 +80,11 @@ import {
 
 interface Props {
   cdhfAppointments: CdhfAppointment[];
+  cdhfOccupiedSlots?: CdhfOccupiedSlot[];
+  onFetchCdhfOccupiedSlots?: (
+    fromDate?: string,
+    toDate?: string
+  ) => Promise<CdhfAppointmentsResult<CdhfOccupiedSlot[]>>;
   itinerantAppointments: ItinerantAppointment[];
   activeMonth: string;
   setActiveMonth: (month: string) => void;
@@ -109,7 +120,9 @@ interface CdhfEditForm {
   modality: Modality;
   full_name: string;
   phone: string;
-  has_lds_account: boolean;
+  booking_type: BookingType;
+  organization: string;
+  lds_account_status: LdsAccountStatus;
   calling: string;
   people_count: string;
 }
@@ -150,13 +163,99 @@ const modalityLabels: Record<Modality, string> = {
   online: "En línea (videollamada)",
 };
 
+const bookingTypeLabels: Record<BookingType, string> = {
+  individual: "Cita individual",
+  group: "Cita en grupo",
+};
+
+const CDHF_GROUP_ORGANIZATIONS: readonly string[] = [
+  "Sociedad de Socorro",
+  "Mujeres Jóvenes",
+  "Hombres Jóvenes",
+  "Cuórum de Élderes",
+];
+
+const ldsAccountLabels: Record<LdsAccountStatus, string> = {
+  yes: "Sí, tengo cuenta",
+  no: "No, no tengo cuenta",
+  forgot_credentials: "No recuerdo usuario o contraseña",
+};
+
+const LEGACY_GROUP_TAG_REGEX = /\[Grupo:\s*([^\]]+)\]/;
+const LEGACY_LDS_FORGOT_TAG = "[LDS: no recuerda usuario o contraseña]";
+
+function parseLegacyCalling(rawCalling: string): {
+  baseCalling: string;
+  organization: string;
+  isGroup: boolean;
+  hasForgotLdsTag: boolean;
+} {
+  const raw = (rawCalling ?? "").trim();
+  const groupMatch = LEGACY_GROUP_TAG_REGEX.exec(raw);
+  const hasForgotLdsTag = raw.includes(LEGACY_LDS_FORGOT_TAG);
+  const baseCalling = raw
+    .replace(LEGACY_GROUP_TAG_REGEX, "")
+    .replace(LEGACY_LDS_FORGOT_TAG, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+  return {
+    baseCalling,
+    organization: groupMatch ? groupMatch[1].trim() : "",
+    isGroup: Boolean(groupMatch),
+    hasForgotLdsTag,
+  };
+}
+
+function getCdhfBookingType(appointment: CdhfAppointment): BookingType {
+  if (
+    appointment.booking_type === "group" ||
+    appointment.booking_type === "individual"
+  ) {
+    return appointment.booking_type;
+  }
+  const legacy = parseLegacyCalling(appointment.calling);
+  return legacy.isGroup || appointment.people_count > 1
+    ? "group"
+    : "individual";
+}
+
+function getCdhfOrganization(appointment: CdhfAppointment): string | null {
+  const direct = appointment.organization?.trim();
+  if (direct) return direct;
+  return parseLegacyCalling(appointment.calling).organization || null;
+}
+
+function getCdhfLdsStatus(appointment: CdhfAppointment): LdsAccountStatus {
+  if (
+    appointment.lds_account_status === "yes" ||
+    appointment.lds_account_status === "no" ||
+    appointment.lds_account_status === "forgot_credentials"
+  ) {
+    return appointment.lds_account_status;
+  }
+  if (appointment.has_lds_account) return "yes";
+  return parseLegacyCalling(appointment.calling).hasForgotLdsTag
+    ? "forgot_credentials"
+    : "no";
+}
+
+function getCdhfLdsLabel(appointment: CdhfAppointment): string {
+  return ldsAccountLabels[getCdhfLdsStatus(appointment)];
+}
+
+function getCdhfCalling(appointment: CdhfAppointment): string {
+  return parseLegacyCalling(appointment.calling).baseCalling;
+}
+
 const emptyCdhfEditForm: CdhfEditForm = {
   date: "",
   time: "",
   modality: "in_person",
   full_name: "",
   phone: "",
-  has_lds_account: false,
+  booking_type: "individual",
+  organization: "",
+  lds_account_status: "no",
   calling: "",
   people_count: "1",
 };
@@ -215,6 +314,8 @@ function EmptyBlock({ title, subtitle }: { title: string; subtitle: string }) {
 
 export default function AdminPanel({
   cdhfAppointments,
+  cdhfOccupiedSlots = [],
+  onFetchCdhfOccupiedSlots,
   itinerantAppointments,
   activeMonth,
   setActiveMonth,
@@ -242,6 +343,9 @@ export default function AdminPanel({
     useState<ItinerantEditForm>(emptyItinerantEditForm);
   const [editLoading, setEditLoading] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
+  const [editOccupiedSlots, setEditOccupiedSlots] = useState<
+    CdhfOccupiedSlot[]
+  >([]);
 
   const [cancelTarget, setCancelTarget] = useState<CancelTarget | null>(null);
   const [cancelReason, setCancelReason] = useState("");
@@ -303,6 +407,10 @@ export default function AdminPanel({
         return [
           appointment.full_name,
           appointment.calling,
+          getCdhfCalling(appointment),
+          appointment.organization ?? "",
+          bookingTypeLabels[getCdhfBookingType(appointment)],
+          ldsAccountLabels[getCdhfLdsStatus(appointment)],
           appointment.phone,
           appointment.date,
           appointment.management_code,
@@ -375,6 +483,8 @@ export default function AdminPanel({
   };
 
   const openEditCdhf = (appointment: CdhfAppointment) => {
+    const bookingType = getCdhfBookingType(appointment);
+    const organization = getCdhfOrganization(appointment);
     setEditTarget({ kind: "cdhf", appointment });
     setCdhfEditForm({
       date: appointment.date,
@@ -382,9 +492,17 @@ export default function AdminPanel({
       modality: appointment.modality,
       full_name: appointment.full_name,
       phone: appointment.phone,
-      has_lds_account: appointment.has_lds_account,
-      calling: appointment.calling,
-      people_count: String(appointment.people_count),
+      booking_type: bookingType,
+      organization:
+        bookingType === "group"
+          ? organization ?? CDHF_GROUP_ORGANIZATIONS[0]
+          : "",
+      lds_account_status: getCdhfLdsStatus(appointment),
+      calling: getCdhfCalling(appointment),
+      people_count:
+        bookingType === "individual"
+          ? "1"
+          : String(Math.max(2, appointment.people_count)),
     });
     setEditError(null);
   };
@@ -406,7 +524,49 @@ export default function AdminPanel({
     if (editLoading) return;
     setEditTarget(null);
     setEditError(null);
+    setEditOccupiedSlots([]);
   };
+
+  useEffect(() => {
+    if (
+      editTarget?.kind !== "cdhf" ||
+      !cdhfEditForm.date ||
+      !onFetchCdhfOccupiedSlots
+    ) {
+      setEditOccupiedSlots([]);
+      return;
+    }
+    let cancelled = false;
+    const date = cdhfEditForm.date;
+    void onFetchCdhfOccupiedSlots(date, date)
+      .then((result) => {
+        if (cancelled) return;
+        setEditOccupiedSlots(result.data ?? []);
+      })
+      .catch(() => {
+        if (!cancelled) setEditOccupiedSlots([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [editTarget, cdhfEditForm.date, onFetchCdhfOccupiedSlots]);
+
+  const cdhfEditTimeCards = getCdhfTimeCardsForDate(cdhfEditForm.date);
+  const cdhfEditOccupiedKeys = useMemo(() => {
+    if (editTarget?.kind !== "cdhf") return new Set<string>();
+    return getBookedCdhfSlotKeys(
+      [...cdhfAppointments, ...cdhfOccupiedSlots, ...editOccupiedSlots],
+      editTarget.appointment.id
+    );
+  }, [
+    cdhfAppointments,
+    cdhfOccupiedSlots,
+    editOccupiedSlots,
+    editTarget,
+  ]);
+  const hasLegacyCdhfEditTime =
+    Boolean(cdhfEditForm.time) &&
+    !cdhfEditTimeCards.some((card) => card.value === cdhfEditForm.time);
 
   const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -417,19 +577,50 @@ export default function AdminPanel({
 
     try {
       if (editTarget.kind === "cdhf") {
-        const peopleCount = Number(cdhfEditForm.people_count);
+        const isGroup = cdhfEditForm.booking_type === "group";
+        const peopleCount = isGroup ? Number(cdhfEditForm.people_count) : 1;
         if (
           !cdhfEditForm.full_name.trim() ||
           !cdhfEditForm.phone.trim() ||
-          !cdhfEditForm.calling.trim() ||
           !cdhfEditForm.date ||
           !cdhfEditForm.time
         ) {
           setEditError("Complete todos los campos obligatorios de la cita.");
           return;
         }
-        if (!Number.isInteger(peopleCount) || peopleCount < 1) {
+        if (isGroup && !cdhfEditForm.organization.trim()) {
+          setEditError("Seleccione la organización de la cita en grupo.");
+          return;
+        }
+        if (
+          !Number.isInteger(peopleCount) ||
+          peopleCount < 1 ||
+          (isGroup && peopleCount < 2)
+        ) {
           setEditError("Ingrese una cantidad válida de personas.");
+          return;
+        }
+
+        const original = editTarget.appointment;
+        const isSameOriginalSlot =
+          cdhfEditForm.date === original.date &&
+          cdhfEditForm.time === formatTime(original.time);
+        const isValidSeasonalTime = cdhfEditTimeCards.some(
+          (card) => card.value === cdhfEditForm.time
+        );
+        if (!isValidSeasonalTime && !isSameOriginalSlot) {
+          setEditError(
+            "Seleccione un horario válido según la temporada de la fecha elegida."
+          );
+          return;
+        }
+        const occupiedByOther = cdhfEditOccupiedKeys.has(
+          cdhfSlotKey(cdhfEditForm.date, cdhfEditForm.time)
+        );
+        if (occupiedByOther) {
+          setEditError(
+            "Ese horario ya está ocupado por otra cita. Seleccione uno disponible."
+          );
           return;
         }
 
@@ -439,9 +630,14 @@ export default function AdminPanel({
           modality: cdhfEditForm.modality,
           full_name: cdhfEditForm.full_name.trim(),
           phone: cdhfEditForm.phone.trim(),
-          has_lds_account: cdhfEditForm.has_lds_account,
+          has_lds_account: cdhfEditForm.lds_account_status === "yes",
+          lds_account_status: cdhfEditForm.lds_account_status,
           calling: cdhfEditForm.calling.trim(),
           people_count: peopleCount,
+          booking_type: cdhfEditForm.booking_type,
+          organization: isGroup
+            ? cdhfEditForm.organization.trim() || null
+            : null,
         });
 
         if (result.error) {
@@ -575,6 +771,8 @@ export default function AdminPanel({
   const renderCdhfRow = (appointment: CdhfAppointment) => {
     const isConfirming = confirmingId === appointment.id;
     const isCancelled = appointment.status === "cancelled";
+    const bookingType = getCdhfBookingType(appointment);
+    const organization = getCdhfOrganization(appointment);
 
     return (
       <div
@@ -595,6 +793,23 @@ export default function AdminPanel({
             >
               {statusLabels[appointment.status]}
             </Badge>
+            {bookingType === "group" ? (
+              <Badge
+                variant="outline"
+                className="border-teal-300 bg-teal-50 text-teal-800"
+              >
+                {organization
+                  ? `${bookingTypeLabels.group} · ${organization}`
+                  : bookingTypeLabels.group}
+              </Badge>
+            ) : (
+              <Badge
+                variant="outline"
+                className="border-slate-200 bg-slate-50 text-slate-600"
+              >
+                {bookingTypeLabels.individual}
+              </Badge>
+            )}
             <Badge
               variant="outline"
               className="border-slate-300 bg-white font-mono text-slate-600"
@@ -605,12 +820,12 @@ export default function AdminPanel({
           <p className="font-semibold text-slate-800">
             {appointment.full_name}
             <span className="ml-2 text-sm font-normal text-slate-500">
-              · {appointment.calling}
+              · {getCdhfCalling(appointment) || "—"}
             </span>
           </p>
           <p className="text-sm text-slate-600">
             Tel: {appointment.phone} · {appointment.people_count} persona(s) ·
-            Cuenta LDS: {appointment.has_lds_account ? "Sí" : "No"}
+            Cuenta LDS: {getCdhfLdsLabel(appointment)}
           </p>
           <p className="text-sm font-medium text-emerald-800">
             {formatDateDMY(appointment.date)} · {formatTime(appointment.time)} hs
@@ -1011,29 +1226,124 @@ export default function AdminPanel({
                     id="edit-cdhf-date"
                     type="date"
                     value={cdhfEditForm.date}
-                    onChange={(e) =>
-                      setCdhfEditForm((prev) => ({
-                        ...prev,
-                        date: e.target.value,
-                      }))
-                    }
+                    onChange={(e) => {
+                      const nextDate = e.target.value;
+                      setCdhfEditForm((prev) => {
+                        const nextCards = getCdhfTimeCardsForDate(nextDate);
+                        const canKeepTime =
+                          Boolean(prev.time) &&
+                          nextCards.some((card) => card.value === prev.time) &&
+                          !cdhfEditOccupiedKeys.has(
+                            cdhfSlotKey(nextDate, prev.time)
+                          );
+                        return {
+                          ...prev,
+                          date: nextDate,
+                          time: canKeepTime ? prev.time : "",
+                        };
+                      });
+                    }}
                     disabled={editLoading}
                   />
                 </div>
-                <div className="space-y-2">
-                  <Label htmlFor="edit-cdhf-time">Hora</Label>
-                  <Input
-                    id="edit-cdhf-time"
-                    type="time"
-                    value={cdhfEditForm.time}
-                    onChange={(e) =>
-                      setCdhfEditForm((prev) => ({
-                        ...prev,
-                        time: e.target.value,
-                      }))
-                    }
-                    disabled={editLoading}
-                  />
+                <div className="space-y-2 sm:col-span-2">
+                  <Label>Horario (según temporada CdHF)</Label>
+                  {!cdhfEditForm.date ? (
+                    <p className="rounded-xl border border-dashed border-slate-300 bg-slate-50 px-3 py-2.5 text-xs text-slate-500">
+                      Seleccione primero un día para ver los horarios
+                      disponibles.
+                    </p>
+                  ) : cdhfEditTimeCards.length === 0 &&
+                    !hasLegacyCdhfEditTime ? (
+                    <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs text-amber-900">
+                      La fecha elegida no tiene horarios CdHF (solo miércoles,
+                      jueves y viernes según la temporada).
+                    </p>
+                  ) : (
+                    <div className="grid gap-2 sm:grid-cols-3">
+                      {cdhfEditTimeCards.map((card) => {
+                        const isOccupiedByOther = cdhfEditOccupiedKeys.has(
+                          cdhfSlotKey(cdhfEditForm.date, card.value)
+                        );
+                        const isSelected = cdhfEditForm.time === card.value;
+                        const isOwnCurrentSlot =
+                          editTarget?.kind === "cdhf" &&
+                          cdhfEditForm.date === editTarget.appointment.date &&
+                          card.value === formatTime(editTarget.appointment.time);
+                        return (
+                          <button
+                            key={card.value}
+                            type="button"
+                            disabled={editLoading || isOccupiedByOther}
+                            aria-pressed={isSelected}
+                            onClick={() =>
+                              setCdhfEditForm((prev) => ({
+                                ...prev,
+                                time: card.value,
+                              }))
+                            }
+                            className={`flex flex-col items-center rounded-xl border px-3 py-2.5 transition ${
+                              isOccupiedByOther
+                                ? "cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400"
+                                : isSelected
+                                  ? "border-emerald-700 bg-emerald-700 text-white shadow-sm"
+                                  : "border-emerald-300 bg-white text-emerald-900 hover:border-emerald-500 hover:bg-emerald-50"
+                            }`}
+                          >
+                            <span className="text-sm font-semibold">
+                              {card.label}
+                            </span>
+                            <span
+                              className={`text-[11px] font-medium ${
+                                isOccupiedByOther
+                                  ? "text-rose-500/90"
+                                  : isSelected
+                                    ? "text-emerald-100"
+                                    : "text-emerald-700"
+                              }`}
+                            >
+                              {isOccupiedByOther
+                                ? "No disponible"
+                                : isSelected
+                                  ? "Seleccionado"
+                                  : isOwnCurrentSlot
+                                    ? "Horario actual"
+                                    : "Disponible"}
+                            </span>
+                          </button>
+                        );
+                      })}
+                      {hasLegacyCdhfEditTime && (
+                        <button
+                          type="button"
+                          disabled={
+                            editLoading ||
+                            cdhfEditOccupiedKeys.has(
+                              cdhfSlotKey(
+                                cdhfEditForm.date,
+                                cdhfEditForm.time
+                              )
+                            )
+                          }
+                          aria-pressed
+                          onClick={() => undefined}
+                          className="flex flex-col items-center rounded-xl border border-emerald-700 bg-emerald-700 px-3 py-2.5 text-white shadow-sm disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-400"
+                        >
+                          <span className="text-sm font-semibold">
+                            {cdhfEditForm.time}
+                          </span>
+                          <span className="text-[11px] font-medium text-emerald-100">
+                            Horario actual
+                          </span>
+                        </button>
+                      )}
+                    </div>
+                  )}
+                  <p className="text-xs text-slate-500">
+                    Los horarios ocupados por otras citas no se pueden
+                    seleccionar. Su cita conserva su horario actual sin
+                    bloquearse a sí misma.
+                  </p>
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="edit-cdhf-modality">Modalidad</Label>
@@ -1061,7 +1371,73 @@ export default function AdminPanel({
                   </Select>
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="edit-cdhf-calling">Llamamiento</Label>
+                  <Label htmlFor="edit-cdhf-booking-type">Tipo de cita</Label>
+                  <Select
+                    value={cdhfEditForm.booking_type}
+                    onValueChange={(value) => {
+                      const nextType = value as BookingType;
+                      setCdhfEditForm((prev) => ({
+                        ...prev,
+                        booking_type: nextType,
+                        organization:
+                          nextType === "group"
+                            ? prev.organization || CDHF_GROUP_ORGANIZATIONS[0]
+                            : "",
+                        people_count:
+                          nextType === "individual"
+                            ? "1"
+                            : String(Math.max(2, Number(prev.people_count) || 2)),
+                      }));
+                    }}
+                    disabled={editLoading}
+                  >
+                    <SelectTrigger id="edit-cdhf-booking-type">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="individual">
+                        {bookingTypeLabels.individual}
+                      </SelectItem>
+                      <SelectItem value="group">
+                        {bookingTypeLabels.group}
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                {cdhfEditForm.booking_type === "group" && (
+                  <div className="space-y-2">
+                    <Label htmlFor="edit-cdhf-organization">Organización</Label>
+                    <Select
+                      value={
+                        cdhfEditForm.organization ||
+                        CDHF_GROUP_ORGANIZATIONS[0]
+                      }
+                      onValueChange={(value) =>
+                        setCdhfEditForm((prev) => ({
+                          ...prev,
+                          organization: value,
+                        }))
+                      }
+                      disabled={editLoading}
+                    >
+                      <SelectTrigger id="edit-cdhf-organization">
+                        <SelectValue placeholder="Seleccione una organización" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {CDHF_GROUP_ORGANIZATIONS.map((org) => (
+                          <SelectItem key={org} value={org}>
+                            {org}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
+                <div className="space-y-2">
+                  <Label htmlFor="edit-cdhf-calling">
+                    Llamamiento
+                    {cdhfEditForm.booking_type === "group" ? " (opcional)" : ""}
+                  </Label>
                   <Input
                     id="edit-cdhf-calling"
                     value={cdhfEditForm.calling}
@@ -1079,36 +1455,49 @@ export default function AdminPanel({
                   <Input
                     id="edit-cdhf-people"
                     type="number"
-                    min={1}
+                    min={cdhfEditForm.booking_type === "group" ? 2 : 1}
                     step={1}
-                    value={cdhfEditForm.people_count}
+                    value={
+                      cdhfEditForm.booking_type === "group"
+                        ? cdhfEditForm.people_count
+                        : "1"
+                    }
                     onChange={(e) =>
                       setCdhfEditForm((prev) => ({
                         ...prev,
                         people_count: e.target.value,
                       }))
                     }
-                    disabled={editLoading}
+                    disabled={
+                      editLoading || cdhfEditForm.booking_type !== "group"
+                    }
                   />
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="edit-cdhf-lds">Cuenta LDS</Label>
-                  <label className="flex h-10 items-center gap-3 rounded-md border border-slate-200 bg-white px-3 text-sm text-slate-700">
-                    <input
-                      id="edit-cdhf-lds"
-                      type="checkbox"
-                      checked={cdhfEditForm.has_lds_account}
-                      onChange={(e) =>
-                        setCdhfEditForm((prev) => ({
-                          ...prev,
-                          has_lds_account: e.target.checked,
-                        }))
-                      }
-                      disabled={editLoading}
-                      className="h-4 w-4 accent-emerald-700"
-                    />
-                    Sí, tiene cuenta LDS
-                  </label>
+                  <Select
+                    value={cdhfEditForm.lds_account_status}
+                    onValueChange={(value) =>
+                      setCdhfEditForm((prev) => ({
+                        ...prev,
+                        lds_account_status: value as LdsAccountStatus,
+                      }))
+                    }
+                    disabled={editLoading}
+                  >
+                    <SelectTrigger id="edit-cdhf-lds">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {(Object.keys(ldsAccountLabels) as LdsAccountStatus[]).map(
+                        (status) => (
+                          <SelectItem key={status} value={status}>
+                            {ldsAccountLabels[status]}
+                          </SelectItem>
+                        )
+                      )}
+                    </SelectContent>
+                  </Select>
                 </div>
               </div>
             ) : editTarget?.kind === "itinerant" ? (

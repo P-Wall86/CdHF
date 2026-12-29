@@ -15,7 +15,11 @@ import ItinerantPanel from "@/components/ItinerantPanel";
 import ErrorScreen from "@/components/ErrorScreen";
 import { supabaseConfigError } from "@/lib/supabase";
 import { profileRoleLabels } from "@/utils/roles";
-import { monthKeyFromDate } from "@/utils/dates";
+import {
+  getUpcomingCdhfDates,
+  monthKeyFromDate,
+  toLocalDateKey,
+} from "@/utils/dates";
 import { useAuth } from "@/hooks/useAuth";
 import { useScheduleData } from "@/hooks/useScheduleData";
 import { useCdhfAppointments } from "@/hooks/useCdhfAppointments";
@@ -53,11 +57,14 @@ function AgendaApp() {
 
   const {
     appointments: cdhfAppointments,
+    occupiedSlots: cdhfOccupiedSlots,
     activeMonth: cdhfActiveMonth,
     setActiveMonth: setCdhfActiveMonth,
     loading: cdhfLoading,
     error: cdhfError,
     refresh: refreshCdhfAppointments,
+    fetchOccupiedSlots: fetchCdhfOccupiedSlots,
+    refreshOccupiedSlots: refreshCdhfOccupiedSlots,
     createAppointment: createCdhfAppointment,
     lookupByPhone,
     updateByPhone,
@@ -85,10 +92,23 @@ function AgendaApp() {
   const [tab, setTab] = useState("solicitar");
 
   useEffect(() => {
+    if (authLoading) return;
+    const todayKey = toLocalDateKey(new Date());
+    const upcomingDates = getUpcomingCdhfDates(12, todayKey);
+    const rangeEnd = upcomingDates[upcomingDates.length - 1] ?? todayKey;
+    // Occupancy across every date shown in the booking cards (not just the
+    // admin's active month). Public visitors receive safe rows only if the
+    // read-only availability RPC is deployed.
+    void refreshCdhfOccupiedSlots(todayKey, rangeEnd);
     if (isAdmin) {
       void refreshCdhfAppointments();
     }
-  }, [isAdmin, refreshCdhfAppointments]);
+  }, [
+    authLoading,
+    isAdmin,
+    refreshCdhfAppointments,
+    refreshCdhfOccupiedSlots,
+  ]);
 
   const userId = user?.id ?? null;
   const showItinerantTab = Boolean(user && (canRequestItinerant || isAdmin));
@@ -224,18 +244,18 @@ function AgendaApp() {
               onLookupCdhf={lookupByPhone}
               onUpdateCdhf={updateByPhone}
               onCancelCdhf={cancelByPhone}
-              bookedAppointments={cdhfAppointments}
+              bookedAppointments={cdhfOccupiedSlots}
               blockedDates={blockedDates}
+              onFetchOccupiedSlots={fetchCdhfOccupiedSlots}
             />
             {!user && (
               <p className="mt-6 text-center text-sm text-slate-600">
-                ¿Sos líder, consultor o administrador?{" "}
                 <button
                   type="button"
                   onClick={openLeadersPanel}
                   className="font-medium text-emerald-700 underline-offset-4 transition hover:text-emerald-900 hover:underline"
                 >
-                  Ingresar al panel de líderes
+                  Panel de líderes
                 </button>
               </p>
             )}
@@ -267,6 +287,8 @@ function AgendaApp() {
               {isAdmin ? (
                 <AdminPanel
                   cdhfAppointments={cdhfAppointments}
+                  cdhfOccupiedSlots={cdhfOccupiedSlots}
+                  onFetchCdhfOccupiedSlots={fetchCdhfOccupiedSlots}
                   itinerantAppointments={itinerantAppointments}
                   activeMonth={cdhfActiveMonth}
                   setActiveMonth={handleMonthChange}
@@ -323,18 +345,8 @@ function AgendaApp() {
       </main>
 
       <footer className="border-t border-slate-200 bg-white/60 py-6 text-center text-xs text-slate-500">
-        <div className="mx-auto flex max-w-4xl flex-col items-center justify-center gap-2 px-6 sm:flex-row sm:gap-3">
+        <div className="mx-auto max-w-4xl px-6">
           <span>Centro de Atención FamilySearch — Estaca Posadas</span>
-          <span className="hidden text-slate-300 sm:inline" aria-hidden="true">
-            ·
-          </span>
-          <button
-            type="button"
-            onClick={openLeadersPanel}
-            className="font-medium text-emerald-700 underline-offset-4 transition hover:text-emerald-900 hover:underline"
-          >
-            Panel de líderes
-          </button>
         </div>
       </footer>
     </div>

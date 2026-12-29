@@ -2,7 +2,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase";
 import { currentMonthKey, monthKeyFromDate } from "@/utils/dates";
-import type { CdhfAppointment, Database } from "@/types/database";
+import type {
+  AppointmentStatus,
+  BookingType,
+  CdhfAppointment,
+  Database,
+  LdsAccountStatus,
+} from "@/types/database";
 
 type Tables = Database["public"]["Tables"];
 type CdhfTable = Tables["cdhf_appointments"];
@@ -43,6 +49,9 @@ type CdhfRpcFunctions = {
       p_has_lds_account: boolean | null;
       p_calling: string | null;
       p_people_count: number | null;
+      p_booking_type?: BookingType | null;
+      p_organization?: string | null;
+      p_lds_account_status?: LdsAccountStatus | null;
     };
     Returns: CdhfAppointmentRow | null;
   };
@@ -53,6 +62,17 @@ type CdhfRpcFunctions = {
       p_reason: string;
     };
     Returns: CdhfAppointmentRow | null;
+  };
+  get_taken_cdhf_slots: {
+    Args: {
+      p_from: string | null;
+      p_to: string | null;
+    };
+    Returns: Array<{
+      date: string;
+      time: string;
+      status?: string | null;
+    }>;
   };
 };
 
@@ -90,6 +110,18 @@ export type CdhfAppointmentPublicUpdate = Omit<
   CdhfAppointmentUpdate,
   "status" | "cancellation_reason"
 >;
+
+/**
+ * Minimal CdHF appointment shape needed by availability cards. Keeping this
+ * separate from the full row lets public visitors use safe availability data
+ * (date/time/status only) without exposing personal appointment fields.
+ */
+export interface CdhfOccupiedSlot {
+  id: string;
+  date: string;
+  time: string;
+  status: AppointmentStatus;
+}
 
 export interface CdhfAppointmentsResult<T> {
   data: T | null;
@@ -177,10 +209,149 @@ function sortAppointments(
   );
 }
 
+function normalizeDateKey(raw: unknown): string {
+  if (typeof raw !== "string") return "";
+  const match = /^(\d{4}-\d{2}-\d{2})/.exec(raw.trim());
+  return match ? match[1] : "";
+}
+
+function normalizeTimeKey(raw: unknown): string {
+  if (typeof raw !== "string") return "";
+  const match = /^(\d{1,2}):(\d{2})/.exec(raw.trim());
+  if (!match) return "";
+  const hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  if (hours > 23 || minutes > 59) return "";
+  return `${String(hours).padStart(2, "0")}:${match[2]}`;
+}
+
+function normalizeSlotStatus(raw: unknown): AppointmentStatus {
+  const value = typeof raw === "string" ? raw.trim().toLowerCase() : "";
+  if (
+    value === "cancelled" ||
+    value === "canceled" ||
+    value === "rejected" ||
+    value === "cancelada"
+  ) {
+    return "cancelled";
+  }
+  if (value === "pending" || value === "pendiente") return "pending";
+  // Treat confirmed/approved/unknown non-cancelled values as occupied so an
+  // approved appointment can never be shown as available.
+  return "confirmed";
+}
+
+function toOccupiedSlot(
+  row: Pick<CdhfAppointment, "id" | "date" | "time" | "status">
+): CdhfOccupiedSlot {
+  return {
+    id: row.id,
+    date: normalizeDateKey(row.date) || row.date.slice(0, 10),
+    time: normalizeTimeKey(row.time) || row.time.slice(0, 5),
+    status: normalizeSlotStatus(row.status),
+  };
+}
+
+function parseSlotFromString(
+  raw: string
+): { date: string; time: string } | null {
+  const match =
+    /^(\d{4}-\d{2}-\d{2})(?:[T\s](\d{1,2}:\d{2}))?/.exec(raw.trim());
+  if (!match) return null;
+  const time = normalizeTimeKey(match[2] ?? "");
+  if (!time) return null;
+  return { date: match[1], time };
+}
+
+/**
+ * Accepts the common PostgREST shapes for read-only availability RPCs:
+ * - [{ date, time, status }]
+ * - [{ slot_date, slot_time, status }]
+ * - ["YYYY-MM-DDTHH:MM", ...]
+ * - [{ get_taken_cdhf_slots: "YYYY-MM-DDTHH:MM" }]
+ */
+function parseRpcOccupiedSlots(raw: unknown): CdhfOccupiedSlot[] {
+  if (!Array.isArray(raw)) return [];
+  const rows: CdhfOccupiedSlot[] = [];
+  for (const item of raw) {
+    if (typeof item === "string") {
+      const parsed = parseSlotFromString(item);
+      if (!parsed) continue;
+      rows.push({
+        id: `${parsed.date}T${parsed.time}`,
+        date: parsed.date,
+        time: parsed.time,
+        status: "confirmed",
+      });
+      continue;
+    }
+    if (!item || typeof item !== "object") continue;
+    const record = item as Record<string, unknown>;
+    const keys = Object.keys(record);
+    if (keys.length === 1 && typeof record[keys[0]] === "string") {
+      const parsed = parseSlotFromString(record[keys[0]] as string);
+      if (parsed) {
+        rows.push({
+          id: `${parsed.date}T${parsed.time}`,
+          date: parsed.date,
+          time: parsed.time,
+          status: "confirmed",
+        });
+      }
+      continue;
+    }
+
+    const date = normalizeDateKey(
+      record.date ??
+        record.slot_date ??
+        record.appointment_date ??
+        record.fecha
+    );
+    const time = normalizeTimeKey(
+      record.time ??
+        record.slot_time ??
+        record.appointment_time ??
+        record.hora
+    );
+    if (!date || !time) continue;
+    const status = normalizeSlotStatus(
+      record.status ?? record.estado
+    );
+    if (status === "cancelled") continue;
+    rows.push({
+      id:
+        typeof record.id === "string" && record.id
+          ? record.id
+          : `${date}T${time}`,
+      date,
+      time,
+      status,
+    });
+  }
+  return rows;
+}
+
+function mergeOccupiedSlots(
+  previous: CdhfOccupiedSlot[],
+  rows: CdhfOccupiedSlot[]
+): CdhfOccupiedSlot[] {
+  const byId = new Map(previous.map((item) => [item.id, item]));
+  for (const row of rows) {
+    if (!row.id || !row.date || !row.time) continue;
+    if (row.status === "cancelled") {
+      byId.delete(row.id);
+    } else {
+      byId.set(row.id, row);
+    }
+  }
+  return Array.from(byId.values());
+}
+
 export function useCdhfAppointments({
   isAdmin = false,
 }: { isAdmin?: boolean } = {}) {
   const [appointments, setAppointments] = useState<CdhfAppointment[]>([]);
+  const [occupiedSlots, setOccupiedSlots] = useState<CdhfOccupiedSlot[]>([]);
   const [activeMonth, setActiveMonthState] = useState<string>(() =>
     currentMonthKey()
   );
@@ -199,8 +370,16 @@ export function useCdhfAppointments({
     setActiveMonthState(month);
   }, []);
 
+  const syncOccupiedSlot = useCallback(
+    (row: Pick<CdhfAppointment, "id" | "date" | "time" | "status">) => {
+      setOccupiedSlots((prev) => mergeOccupiedSlots(prev, [toOccupiedSlot(row)]));
+    },
+    []
+  );
+
   const syncAppointment = useCallback(
     (row: CdhfAppointment) => {
+      syncOccupiedSlot(row);
       setAppointments((prev) => {
         const exists = prev.some((item) => item.id === row.id);
         if (!exists) return prev;
@@ -212,7 +391,7 @@ export function useCdhfAppointments({
         );
       });
     },
-    [activeMonth]
+    [activeMonth, syncOccupiedSlot]
   );
 
   const refresh = useCallback(
@@ -263,6 +442,9 @@ export function useCdhfAppointments({
           )
         );
         setAppointments(rows);
+        setOccupiedSlots((prev) =>
+          mergeOccupiedSlots(prev, rows.map(toOccupiedSlot))
+        );
         setError(null);
         setLoading(false);
         return { data: rows, error: null };
@@ -282,43 +464,257 @@ export function useCdhfAppointments({
     [activeMonth]
   );
 
+  const fetchAdminOccupiedSlots = useCallback(
+    async (
+      fromDate?: string,
+      toDate?: string
+    ): Promise<CdhfAppointmentsResult<CdhfOccupiedSlot[]>> => {
+      let query = db
+        .from("cdhf_appointments")
+        .select("id,date,time,status")
+        .neq("status", "cancelled");
+      if (fromDate) query = query.gte("date", fromDate);
+      if (toDate) query = query.lte("date", toDate);
+
+      const { data, error: queryError } = await query;
+      if (queryError) {
+        return {
+          data: null,
+          error: translateError(
+            queryError,
+            "No se pudo cargar la disponibilidad de horarios CdHF."
+          ),
+        };
+      }
+      const rows = (
+        (data ?? []) as Array<
+          Pick<CdhfAppointment, "id" | "date" | "time" | "status">
+        >
+      )
+        .map(toOccupiedSlot)
+        .filter((row) => row.status !== "cancelled");
+      return { data: rows, error: null };
+    },
+    []
+  );
+
+  /**
+   * Loads occupied date/time slots in a date range using the same pattern as
+   * itinerant availability:
+   * 1. Call the read-only SECURITY DEFINER RPC `get_taken_cdhf_slots` so it
+   *    bypasses RLS and works for anonymous/authenticated visitors without
+   *    exposing personal appointment fields.
+   * 2. If the RPC is missing, ONLY admin falls back to a direct table query
+   *    (admin RLS sees every row). Non-admins get an explicit error instead of
+   *    silently receiving `[]`, which would falsely mark every slot available.
+   */
+  const fetchOccupiedSlots = useCallback(
+    async (
+      fromDate?: string,
+      toDate?: string
+    ): Promise<CdhfAppointmentsResult<CdhfOccupiedSlot[]>> => {
+      try {
+        const { data, error: rpcError } = await db.rpc(
+          "get_taken_cdhf_slots",
+          {
+            p_from: fromDate ?? null,
+            p_to: toDate ?? null,
+          }
+        );
+        if (!rpcError) {
+          return { data: parseRpcOccupiedSlots(data), error: null };
+        }
+
+        const code = (rpcError as { code?: string }).code;
+        const rawMessage = String(rpcError.message ?? "");
+        const lowerMessage = rawMessage.toLowerCase();
+        const isMissingFunction =
+          code === "PGRST202" ||
+          lowerMessage.includes("could not find the function") ||
+          (code !== "22P02" && lowerMessage.includes("does not exist"));
+
+        if (isMissingFunction) {
+          if (!isAdmin) {
+            return {
+              data: null,
+              error:
+                "La función de disponibilidad de horarios CdHF (get_taken_cdhf_slots) no está disponible en la base de datos. No se puede verificar si el horario está ocupado; intente más tarde o contacte a administración.",
+            };
+          }
+          return fetchAdminOccupiedSlots(fromDate, toDate);
+        }
+
+        if (isAdmin) {
+          // Admin can still read the full table if the RPC has an older
+          // definition; never show a false "Disponible" state to an admin.
+          const fallback = await fetchAdminOccupiedSlots(fromDate, toDate);
+          if (!fallback.error) return fallback;
+        }
+
+        return {
+          data: null,
+          error: `No se pudo verificar la disponibilidad de horarios CdHF: ${translateError(
+            rpcError,
+            rawMessage || "error de base de datos"
+          )}`,
+        };
+      } catch (unexpectedError) {
+        if (isAdmin) {
+          const fallback = await fetchAdminOccupiedSlots(fromDate, toDate);
+          if (!fallback.error) return fallback;
+        }
+        return {
+          data: null,
+          error: translateError(
+            unexpectedError,
+            "No se pudo cargar la disponibilidad de horarios CdHF."
+          ),
+        };
+      }
+    },
+    [fetchAdminOccupiedSlots, isAdmin]
+  );
+
+  const refreshOccupiedSlots = useCallback(
+    async (
+      fromDate?: string,
+      toDate?: string
+    ): Promise<CdhfAppointmentsResult<CdhfOccupiedSlot[]>> => {
+      const result = await fetchOccupiedSlots(fromDate, toDate);
+      if (!result.error && result.data) {
+        setOccupiedSlots((prev) => {
+          const inRange = (date: string) =>
+            (!fromDate || date >= fromDate) && (!toDate || date <= toDate);
+          const retained = prev.filter((slot) => !inRange(slot.date));
+          return mergeOccupiedSlots(retained, result.data ?? []);
+        });
+      }
+      return result;
+    },
+    [fetchOccupiedSlots]
+  );
+
   const createAppointment = useCallback(
     async (
       input: CdhfAppointmentInput
     ): Promise<CdhfAppointmentsResult<CdhfAppointment>> => {
-      const { data, error: rpcError } = await db.rpc(
-        "create_cdhf_appointment",
-        {
-          p_date: input.date,
-          p_time: input.time,
-          p_modality: input.modality,
-          p_full_name: input.full_name,
-          p_phone: input.phone,
-          p_has_lds_account: input.has_lds_account ?? false,
-          p_calling: input.calling,
-          p_people_count: input.people_count ?? 1,
+      const bookingType: BookingType =
+        input.booking_type === "group" ? "group" : "individual";
+      const ldsStatus: LdsAccountStatus =
+        input.lds_account_status ??
+        ((input.has_lds_account ?? false) ? "yes" : "no");
+      const insertPayload: CdhfTable["Insert"] = {
+        date: input.date,
+        time: input.time,
+        modality: input.modality,
+        full_name: input.full_name,
+        phone: input.phone,
+        has_lds_account: ldsStatus === "yes",
+        calling: input.calling ?? "",
+        people_count: bookingType === "individual" ? 1 : (input.people_count ?? 1),
+        booking_type: bookingType,
+        organization:
+          bookingType === "group" ? (input.organization ?? null) : null,
+        lds_account_status: ldsStatus,
+        status: "pending",
+      };
+
+      // Admin has SELECT privilege and RLS access, so we can insert and return
+      // the full row in a single request.
+      if (isAdmin) {
+        const { data, error: insertError } = await db
+          .from("cdhf_appointments")
+          .insert(insertPayload)
+          .select("*")
+          .single();
+
+        if (insertError) {
+          return {
+            data: null,
+            error: translateError(
+              insertError,
+              "No se pudo registrar la solicitud."
+            ),
+          };
         }
+        if (!data) {
+          return {
+            data: null,
+            error: "No se pudo registrar la solicitud.",
+          };
+        }
+        const created = data as CdhfAppointment;
+        syncOccupiedSlot(created);
+        return { data: created, error: null };
+      }
+
+      // Anonymous/non-admin visitors cannot SELECT the table, so capture the
+      // visible ids first and use the phone lookup RPC to retrieve the new row.
+      const beforeRes = await db.rpc("get_cdhf_appointments_by_phone", {
+        p_phone: input.phone,
+      });
+      const beforeIds = new Set(
+        ((beforeRes.data ?? []) as CdhfAppointment[]).map((row) => row.id)
       );
 
-      if (rpcError) {
+      // Direct table insert (no `.select()`) works with anon INSERT grant + RLS
+      // (`status = 'pending'`) and persists the dedicated columns.
+      const { error: insertError } = await db
+        .from("cdhf_appointments")
+        .insert(insertPayload);
+
+      if (insertError) {
         return {
           data: null,
-          error: translateError(
-            rpcError,
-            "No se pudo registrar la solicitud."
-          ),
-        };
-      }
-      if (!data) {
-        return {
-          data: null,
-          error: "No se pudo registrar la solicitud.",
+          error: translateError(insertError, "No se pudo registrar la solicitud."),
         };
       }
 
-      return { data, error: null };
+      const afterRes = await db.rpc("get_cdhf_appointments_by_phone", {
+        p_phone: input.phone,
+      });
+      if (afterRes.error) {
+        return {
+          data: null,
+          error:
+            "La solicitud se registró, pero no se pudo recuperar el comprobante. Consulte por teléfono para verificarla.",
+        };
+      }
+
+      const afterRows = (afterRes.data ?? []) as CdhfAppointment[];
+      const matching = afterRows.filter(
+        (row) =>
+          row.phone === insertPayload.phone &&
+          row.date === insertPayload.date &&
+          row.time.slice(0, 5) === insertPayload.time.slice(0, 5) &&
+          row.full_name === insertPayload.full_name
+      );
+      const newMatches = matching.filter((row) => !beforeIds.has(row.id));
+      const newRows = afterRows.filter((row) => !beforeIds.has(row.id));
+      const pool =
+        newMatches.length > 0
+          ? newMatches
+          : matching.length > 0
+            ? matching
+            : newRows.length > 0
+              ? newRows
+              : afterRows;
+      const created = [...pool].sort((a, b) =>
+        b.created_at.localeCompare(a.created_at)
+      )[0];
+
+      if (!created) {
+        return {
+          data: null,
+          error:
+            "La solicitud se registró, pero no se pudo recuperar el comprobante. Consulte por teléfono para verificarla.",
+        };
+      }
+
+      syncOccupiedSlot(created);
+      return { data: created, error: null };
     },
-    []
+    [isAdmin, syncOccupiedSlot]
   );
 
   const lookupByPhone = useCallback(
@@ -370,9 +766,46 @@ export function useCdhfAppointments({
         return { data: null, error: "No hay cambios para guardar." };
       }
 
-      const { data, error: rpcError } = await db.rpc(
-        "update_cdhf_appointment_by_id",
-        {
+      const extendedPatch: CdhfAppointmentUpdate = {};
+      if (patch.booking_type !== undefined) {
+        extendedPatch.booking_type = patch.booking_type;
+      }
+      if (patch.organization !== undefined) {
+        extendedPatch.organization = patch.organization;
+      }
+      if (patch.lds_account_status !== undefined) {
+        extendedPatch.lds_account_status = patch.lds_account_status;
+      }
+
+      // Prefer the extended RPC when the live function accepts the new columns.
+      const extendedRes = await db.rpc("update_cdhf_appointment_by_id", {
+        p_id: id,
+        p_phone: trimmedPhone,
+        p_date: patch.date ?? null,
+        p_time: patch.time ?? null,
+        p_modality: patch.modality ?? null,
+        p_full_name: patch.full_name ?? null,
+        p_new_phone: patch.phone ?? null,
+        p_has_lds_account: patch.has_lds_account ?? null,
+        p_calling: patch.calling ?? null,
+        p_people_count: patch.people_count ?? null,
+        p_booking_type: patch.booking_type ?? null,
+        p_organization: patch.organization ?? null,
+        p_lds_account_status: patch.lds_account_status ?? null,
+      });
+
+      const extendedMissing =
+        Boolean(extendedRes.error) &&
+        ((extendedRes.error as { code?: string }).code === "PGRST202" ||
+          `${(extendedRes.error as { message?: string }).message ?? ""}`.includes(
+            "Could not find the function"
+          ));
+
+      if (extendedMissing) {
+        // Live RPC still has the legacy 10-arg signature: update legacy fields
+        // through it, then best-effort update the dedicated columns directly
+        // (allowed for admins; blocked by RLS for anonymous visitors).
+        const legacyRes = await db.rpc("update_cdhf_appointment_by_id", {
           p_id: id,
           p_phone: trimmedPhone,
           p_date: patch.date ?? null,
@@ -383,9 +816,42 @@ export function useCdhfAppointments({
           p_has_lds_account: patch.has_lds_account ?? null,
           p_calling: patch.calling ?? null,
           p_people_count: patch.people_count ?? null,
-        }
-      );
+        });
 
+        if (legacyRes.error) {
+          return {
+            data: null,
+            error: translateError(
+              legacyRes.error,
+              "No se pudo actualizar la cita."
+            ),
+          };
+        }
+        if (!legacyRes.data) {
+          return {
+            data: null,
+            error: "No se encontró una cita activa con ese teléfono.",
+          };
+        }
+
+        if (Object.keys(extendedPatch).length > 0) {
+          const { data: directData } = await db
+            .from("cdhf_appointments")
+            .update(extendedPatch)
+            .eq("id", id)
+            .select("*")
+            .maybeSingle();
+          if (directData) {
+            syncAppointment(directData as CdhfAppointment);
+            return { data: directData as CdhfAppointment, error: null };
+          }
+        }
+
+        syncAppointment(legacyRes.data as CdhfAppointment);
+        return { data: legacyRes.data as CdhfAppointment, error: null };
+      }
+
+      const { data, error: rpcError } = extendedRes;
       if (rpcError) {
         return {
           data: null,
@@ -400,8 +866,8 @@ export function useCdhfAppointments({
         };
       }
 
-      syncAppointment(data);
-      return { data, error: null };
+      syncAppointment(data as CdhfAppointment);
+      return { data: data as CdhfAppointment, error: null };
     },
     [syncAppointment]
   );
@@ -558,11 +1024,14 @@ export function useCdhfAppointments({
 
   return {
     appointments,
+    occupiedSlots,
     activeMonth,
     setActiveMonth,
     loading,
     error,
     refresh,
+    fetchOccupiedSlots,
+    refreshOccupiedSlots,
     createAppointment,
     lookupByPhone,
     updateByPhone,
