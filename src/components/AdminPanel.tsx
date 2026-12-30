@@ -107,12 +107,48 @@ interface Props {
   ) => Promise<ItinerantAppointmentsResult<ItinerantAppointment>>;
   onLogout: () => Promise<void> | void;
   isAdmin: boolean;
+  adminName?: string | null;
   onCreateUser: (input: CreateManagedUserInput) => Promise<AuthActionResult>;
 }
 
-type PanelTab = "cdhf" | "itinerant" | "historial";
-type StatusFilter = AppointmentStatus | "all";
+type PanelTab = "cdhf" | "itinerant";
+type StatusView = AppointmentStatus | "historial";
 type AppointmentKind = "cdhf" | "itinerant";
+
+const MIN_ADMIN_MONTH = "2027-01";
+const ALL_MONTHS = "all";
+
+const statusViewWords: Record<AppointmentStatus, string> = {
+  pending: "pendientes",
+  confirmed: "confirmadas",
+  cancelled: "canceladas",
+};
+
+/**
+ * Normalizes status values defensively so uppercase/lowercase values or legacy
+ * synonyms such as "approved" are counted and filtered as confirmed.
+ */
+function normalizeAppointmentStatus(status: unknown): AppointmentStatus | null {
+  const value = typeof status === "string" ? status.trim().toLowerCase() : "";
+  if (value === "pending" || value === "pendiente") return "pending";
+  if (
+    value === "confirmed" ||
+    value === "approved" ||
+    value === "confirmada" ||
+    value === "confirmado"
+  ) {
+    return "confirmed";
+  }
+  if (
+    value === "cancelled" ||
+    value === "canceled" ||
+    value === "rejected" ||
+    value === "cancelada"
+  ) {
+    return "cancelled";
+  }
+  return null;
+}
 
 interface CdhfEditForm {
   date: string;
@@ -326,10 +362,12 @@ export default function AdminPanel({
   onCancelItinerant,
   onLogout,
   isAdmin,
+  adminName,
   onCreateUser,
 }: Props) {
   const [activeTab, setActiveTab] = useState<PanelTab>("cdhf");
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [activeView, setActiveView] = useState<StatusView>("pending");
+  const [monthFilter, setMonthFilter] = useState<string>(ALL_MONTHS);
   const [query, setQuery] = useState("");
 
   const [feedbackError, setFeedbackError] = useState<string | null>(null);
@@ -362,58 +400,84 @@ export default function AdminPanel({
     refresh: refreshAuditLogs,
   } = useAuditLogs(isAdmin);
 
+  const welcomeName = useMemo(() => {
+    const trimmed = adminName?.trim() ?? "";
+    if (!trimmed) return "Administrador";
+    return trimmed.split(/\s+/)[0] || "Administrador";
+  }, [adminName]);
+
+  useEffect(() => {
+    if (activeMonth < MIN_ADMIN_MONTH) {
+      setActiveMonth(MIN_ADMIN_MONTH);
+    }
+  }, [activeMonth, setActiveMonth]);
+
   const months = useMemo(() => {
     const options = new Set<string>();
     const now = new Date();
-    for (let offset = -6; offset <= 6; offset += 1) {
-      options.add(
-        currentMonthKey(new Date(now.getFullYear(), now.getMonth() + offset, 1))
-      );
+    const cursor = new Date(2027, 0, 1);
+    const end = new Date(now.getFullYear(), now.getMonth() + 6, 1);
+    while (cursor.getTime() <= end.getTime()) {
+      options.add(currentMonthKey(cursor));
+      cursor.setMonth(cursor.getMonth() + 1);
     }
-    options.add(currentMonthKey(now));
-    options.add(activeMonth);
-    return Array.from(options).sort();
-  }, [activeMonth]);
+    if (activeMonth >= MIN_ADMIN_MONTH) options.add(activeMonth);
+    [...cdhfAppointments, ...itinerantAppointments].forEach((appointment) => {
+      const month = monthKeyFromDate(appointment.date);
+      if (month >= MIN_ADMIN_MONTH) options.add(month);
+    });
+    return Array.from(options)
+      .filter((month) => month >= MIN_ADMIN_MONTH)
+      .sort();
+  }, [activeMonth, cdhfAppointments, itinerantAppointments]);
 
-  const monthItinerant = useMemo(
+  const scopedCdhf = useMemo(
     () =>
-      itinerantAppointments.filter(
-        (appointment) => monthKeyFromDate(appointment.date) === activeMonth
-      ),
-    [itinerantAppointments, activeMonth]
+      monthFilter === ALL_MONTHS
+        ? cdhfAppointments
+        : cdhfAppointments.filter(
+            (appointment) => monthKeyFromDate(appointment.date) === monthFilter
+          ),
+    [cdhfAppointments, monthFilter]
+  );
+
+  const scopedItinerant = useMemo(
+    () =>
+      monthFilter === ALL_MONTHS
+        ? itinerantAppointments
+        : itinerantAppointments.filter(
+            (appointment) => monthKeyFromDate(appointment.date) === monthFilter
+          ),
+    [itinerantAppointments, monthFilter]
   );
 
   const counts = useMemo(() => {
     let pending = 0;
     let confirmed = 0;
     let cancelled = 0;
-    [...cdhfAppointments, ...monthItinerant].forEach((appointment) => {
-      if (appointment.status === "pending") pending += 1;
-      else if (appointment.status === "confirmed") confirmed += 1;
-      else if (appointment.status === "cancelled") cancelled += 1;
+    [...scopedCdhf, ...scopedItinerant].forEach((appointment) => {
+      const status = normalizeAppointmentStatus(appointment.status);
+      if (status === "pending") pending += 1;
+      else if (status === "confirmed") confirmed += 1;
+      else if (status === "cancelled") cancelled += 1;
     });
     return { pending, confirmed, cancelled };
-  }, [cdhfAppointments, monthItinerant]);
+  }, [scopedCdhf, scopedItinerant]);
 
   const filteredCdhf = useMemo(() => {
     const normalizedQuery = query.trim().toLowerCase();
-    return cdhfAppointments
-      .filter(
-        (appointment) =>
-          statusFilter === "all" || appointment.status === statusFilter
-      )
+    const statusFilter = activeView === "historial" ? null : activeView;
+    return scopedCdhf
+      .filter((appointment) => {
+        if (statusFilter === null) return true;
+        return normalizeAppointmentStatus(appointment.status) === statusFilter;
+      })
       .filter((appointment) => {
         if (!normalizedQuery) return true;
         return [
           appointment.full_name,
-          appointment.calling,
-          getCdhfCalling(appointment),
-          appointment.organization ?? "",
-          bookingTypeLabels[getCdhfBookingType(appointment)],
-          ldsAccountLabels[getCdhfLdsStatus(appointment)],
+          getCdhfOrganization(appointment) ?? "",
           appointment.phone,
-          appointment.date,
-          appointment.management_code,
         ]
           .join(" ")
           .toLowerCase()
@@ -423,24 +487,19 @@ export default function AdminPanel({
       .sort((a, b) =>
         `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`)
       );
-  }, [cdhfAppointments, statusFilter, query]);
+  }, [scopedCdhf, activeView, query]);
 
   const filteredItinerant = useMemo(() => {
     const normalizedQuery = query.trim().toLowerCase();
-    return monthItinerant
-      .filter(
-        (appointment) =>
-          statusFilter === "all" || appointment.status === statusFilter
-      )
+    const statusFilter = activeView === "historial" ? null : activeView;
+    return scopedItinerant
+      .filter((appointment) => {
+        if (statusFilter === null) return true;
+        return normalizeAppointmentStatus(appointment.status) === statusFilter;
+      })
       .filter((appointment) => {
         if (!normalizedQuery) return true;
-        return [
-          appointment.full_name,
-          appointment.calling,
-          appointment.unit,
-          appointment.phone,
-          appointment.date,
-        ]
+        return [appointment.full_name, appointment.unit, appointment.phone]
           .join(" ")
           .toLowerCase()
           .includes(normalizedQuery);
@@ -449,7 +508,22 @@ export default function AdminPanel({
       .sort((a, b) =>
         `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`)
       );
-  }, [monthItinerant, statusFilter, query]);
+  }, [scopedItinerant, activeView, query]);
+
+  const outOfScopeMatches = useMemo(() => {
+    if (monthFilter === ALL_MONTHS || activeView === "historial") return 0;
+    const statusFilter = activeView;
+    const matchesOutsideMonth = (appointment: {
+      date: string;
+      status: AppointmentStatus;
+    }) =>
+      normalizeAppointmentStatus(appointment.status) === statusFilter &&
+      monthKeyFromDate(appointment.date) !== monthFilter;
+    return (
+      cdhfAppointments.filter(matchesOutsideMonth).length +
+      itinerantAppointments.filter(matchesOutsideMonth).length
+    );
+  }, [activeView, monthFilter, cdhfAppointments, itinerantAppointments]);
 
   const handleConfirm = async (kind: AppointmentKind, id: string) => {
     setConfirmingId(id);
@@ -770,7 +844,9 @@ export default function AdminPanel({
 
   const renderCdhfRow = (appointment: CdhfAppointment) => {
     const isConfirming = confirmingId === appointment.id;
-    const isCancelled = appointment.status === "cancelled";
+    const status =
+      normalizeAppointmentStatus(appointment.status) ?? appointment.status;
+    const isCancelled = status === "cancelled";
     const bookingType = getCdhfBookingType(appointment);
     const organization = getCdhfOrganization(appointment);
 
@@ -787,11 +863,8 @@ export default function AdminPanel({
             >
               {modalityLabels[appointment.modality]}
             </Badge>
-            <Badge
-              variant="outline"
-              className={statusStyles[appointment.status]}
-            >
-              {statusLabels[appointment.status]}
+            <Badge variant="outline" className={statusStyles[status]}>
+              {statusLabels[status]}
             </Badge>
             {bookingType === "group" ? (
               <Badge
@@ -841,7 +914,7 @@ export default function AdminPanel({
           <Button
             size="sm"
             className="gap-1 bg-emerald-700 hover:bg-emerald-800"
-            disabled={appointment.status !== "pending" || confirmingId !== null}
+            disabled={status !== "pending" || confirmingId !== null}
             onClick={() => void handleConfirm("cdhf", appointment.id)}
           >
             {isConfirming ? (
@@ -878,7 +951,9 @@ export default function AdminPanel({
 
   const renderItinerantRow = (appointment: ItinerantAppointment) => {
     const isConfirming = confirmingId === appointment.id;
-    const isCancelled = appointment.status === "cancelled";
+    const status =
+      normalizeAppointmentStatus(appointment.status) ?? appointment.status;
+    const isCancelled = status === "cancelled";
 
     return (
       <div
@@ -887,11 +962,8 @@ export default function AdminPanel({
       >
         <div className="flex-1 space-y-2">
           <div className="flex flex-wrap items-center gap-2">
-            <Badge
-              variant="outline"
-              className={statusStyles[appointment.status]}
-            >
-              {statusLabels[appointment.status]}
+            <Badge variant="outline" className={statusStyles[status]}>
+              {statusLabels[status]}
             </Badge>
           </div>
           <p className="font-semibold text-slate-800">
@@ -915,7 +987,7 @@ export default function AdminPanel({
           <Button
             size="sm"
             className="gap-1 bg-emerald-700 hover:bg-emerald-800"
-            disabled={appointment.status !== "pending" || confirmingId !== null}
+            disabled={status !== "pending" || confirmingId !== null}
             onClick={() => void handleConfirm("itinerant", appointment.id)}
           >
             {isConfirming ? (
@@ -950,13 +1022,25 @@ export default function AdminPanel({
     );
   };
 
+  const isHistoryView = activeView === "historial";
+  const activeStatusWord = isHistoryView ? "" : statusViewWords[activeView];
+  const activeStatusLabel = isHistoryView ? "" : statusLabels[activeView];
+  const monthFilterLabel =
+    monthFilter === ALL_MONTHS ? "todos los meses" : monthLabel(monthFilter);
+  const emptyScopeSuffix =
+    monthFilter === ALL_MONTHS ? "" : ` para ${monthLabel(monthFilter)}`;
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-2 text-sm text-slate-600">
+        <div className="flex items-center gap-2 text-sm text-slate-500">
           <span className="inline-flex h-2 w-2 rounded-full bg-emerald-500" />
-          Sesión iniciada como{" "}
-          <strong className="text-emerald-800">Administración</strong>
+          <span>
+            Bienvenido{" "}
+            <strong className="font-semibold text-emerald-800">
+              {welcomeName}
+            </strong>
+          </span>
         </div>
         <div className="flex flex-wrap gap-2">
           {isAdmin && (
@@ -990,62 +1074,142 @@ export default function AdminPanel({
       <ErrorBanner message={feedbackError} />
       <SuccessBanner message={feedbackSuccess} />
 
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4">
         {(
           [
-            ["pending", "Pendientes", counts.pending, "text-amber-700"],
-            ["confirmed", "Confirmadas", counts.confirmed, "text-emerald-700"],
-            ["cancelled", "Canceladas", counts.cancelled, "text-rose-700"],
+            {
+              key: "pending",
+              label: "Pendientes",
+              value: String(counts.pending),
+              color: "text-amber-700",
+              activeClass: "border-amber-400 bg-amber-50 ring-amber-200",
+              activeText: "text-amber-800",
+              iconBg: "bg-amber-100",
+              Icon: CalendarClock,
+            },
+            {
+              key: "confirmed",
+              label: "Confirmadas",
+              value: String(counts.confirmed),
+              color: "text-emerald-700",
+              activeClass: "border-emerald-400 bg-emerald-50 ring-emerald-200",
+              activeText: "text-emerald-800",
+              iconBg: "bg-emerald-100",
+              Icon: CheckCircle2,
+            },
+            {
+              key: "cancelled",
+              label: "Canceladas",
+              value: String(counts.cancelled),
+              color: "text-rose-700",
+              activeClass: "border-rose-400 bg-rose-50 ring-rose-200",
+              activeText: "text-rose-800",
+              iconBg: "bg-rose-100",
+              Icon: XCircle,
+            },
+            {
+              key: "historial",
+              label: "Historial",
+              value: "Ver",
+              color: "text-sky-700",
+              activeClass: "border-sky-400 bg-sky-50 ring-sky-200",
+              activeText: "text-sky-800",
+              iconBg: "bg-sky-100",
+              Icon: History,
+            },
           ] as const
-        ).map(([key, label, value, color]) => (
-          <Card
-            key={key}
-            className="rounded-2xl border-slate-200 bg-white shadow-sm"
-          >
-            <CardContent className="flex items-center justify-between p-5">
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                  {label}
-                </p>
-                <p className={`text-3xl font-bold ${color}`}>{value}</p>
+        ).map((card) => {
+          const isActive = activeView === card.key;
+          const Icon = card.Icon;
+          return (
+            <button
+              key={card.key}
+              type="button"
+              aria-pressed={isActive}
+              onClick={() => {
+                setActiveView(card.key);
+                if (card.key === "historial") void refreshAuditLogs();
+              }}
+              className={`rounded-2xl border p-4 text-left shadow-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 sm:p-5 ${
+                isActive
+                  ? `${card.activeClass} ring-2 shadow-md`
+                  : "border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50"
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <p
+                    className={`truncate text-[11px] font-semibold uppercase tracking-wide sm:text-xs ${
+                      isActive ? card.activeText : "text-slate-500"
+                    }`}
+                  >
+                    {card.label}
+                  </p>
+                  <p
+                    className={`text-2xl font-bold sm:text-3xl ${card.color}`}
+                  >
+                    {card.value}
+                  </p>
+                </div>
+                <div
+                  className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl sm:h-11 sm:w-11 ${
+                    isActive ? card.iconBg : "bg-slate-100"
+                  }`}
+                >
+                  <Icon className={`h-5 w-5 ${card.color}`} />
+                </div>
               </div>
-              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-slate-100">
-                <CalendarClock className={`h-5 w-5 ${color}`} />
-              </div>
-            </CardContent>
-          </Card>
-        ))}
+            </button>
+          );
+        })}
       </div>
 
-      <Card className="rounded-2xl border-slate-200 bg-white shadow-md">
-        <CardHeader className="border-b border-slate-100">
-          <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-            <div>
-              <CardTitle className="flex items-center gap-2 font-serif text-xl text-emerald-900">
-                <ClipboardList className="h-5 w-5 text-emerald-700" />
-                {activeTab === "historial"
-                  ? "Historial y actividad"
-                  : "Solicitudes de citas"}
-              </CardTitle>
-              <CardDescription>
-                {activeTab === "historial"
-                  ? "Consulte el registro de acciones del sistema."
-                  : `Gestione las citas CdHF y los turnos itinerantes de ${monthLabel(activeMonth)}.`}
-              </CardDescription>
-            </div>
-            {activeTab !== "historial" && (
+      {isHistoryView ? (
+        isAdmin ? (
+          <AuditHistory
+            logs={auditLogs}
+            loading={auditLoading}
+            error={auditError}
+            onRefresh={refreshAuditLogs}
+          />
+        ) : null
+      ) : (
+        <Card className="rounded-2xl border-slate-200 bg-white shadow-md">
+          <CardHeader className="border-b border-slate-100">
+            <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+              <div>
+                <CardTitle className="flex items-center gap-2 font-serif text-xl text-emerald-900">
+                  <ClipboardList className="h-5 w-5 text-emerald-700" />
+                  {activeView === "pending"
+                    ? "Solicitudes pendientes"
+                    : activeView === "confirmed"
+                      ? "Solicitudes confirmadas"
+                      : "Solicitudes canceladas"}
+                </CardTitle>
+                <CardDescription>
+                  Gestione las citas CdHF y los turnos itinerantes de{" "}
+                  {monthFilterLabel}.
+                </CardDescription>
+              </div>
               <div className="space-y-1 lg:min-w-52">
                 <Label
                   htmlFor="active-month"
                   className="text-xs font-semibold uppercase tracking-wide text-slate-500"
                 >
-                  Mes activo
+                  Mes
                 </Label>
-                <Select value={activeMonth} onValueChange={setActiveMonth}>
+                <Select
+                  value={monthFilter}
+                  onValueChange={(value) => {
+                    setMonthFilter(value);
+                    if (value !== ALL_MONTHS) setActiveMonth(value);
+                  }}
+                >
                   <SelectTrigger id="active-month">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
+                    <SelectItem value={ALL_MONTHS}>Todos los meses</SelectItem>
                     {months.map((month) => (
                       <SelectItem key={month} value={month}>
                         {monthLabel(month)}
@@ -1054,121 +1218,98 @@ export default function AdminPanel({
                   </SelectContent>
                 </Select>
               </div>
-            )}
-          </div>
+            </div>
 
-          {activeTab !== "historial" && (
-            <div className="mt-4 flex flex-col gap-3 sm:flex-row">
-              <div className="relative flex-1">
+            <div className="mt-4">
+              <div className="relative">
                 <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                 <Input
-                  placeholder="Buscar por nombre, llamamiento, teléfono..."
+                  placeholder="Buscar por nombre, organización o teléfono..."
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   className="pl-9"
                 />
               </div>
-              <Select
-                value={statusFilter}
-                onValueChange={(value) =>
-                  setStatusFilter(value as StatusFilter)
-                }
-              >
-                <SelectTrigger className="sm:w-44">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">Todas</SelectItem>
-                  <SelectItem value="pending">Pendientes</SelectItem>
-                  <SelectItem value="confirmed">Confirmadas</SelectItem>
-                  <SelectItem value="cancelled">Canceladas</SelectItem>
-                </SelectContent>
-              </Select>
             </div>
-          )}
-        </CardHeader>
 
-        <CardContent className="pt-6">
-          <Tabs
-            value={activeTab}
-            onValueChange={(value) => {
-              setActiveTab(value as PanelTab);
-              if (value === "historial") void refreshAuditLogs();
-            }}
-          >
-            <TabsList className="mb-5 h-auto flex-wrap justify-start gap-1 rounded-xl bg-slate-100 p-1">
-              <TabsTrigger
-                value="cdhf"
-                className="h-10 gap-2 rounded-lg px-4 text-sm font-semibold data-[state=active]:bg-emerald-700 data-[state=active]:text-white"
-              >
-                <CalendarDays className="h-4 w-4" />
-                Citas CdHF
-                <span className="rounded-full bg-white/20 px-2 py-0.5 text-xs">
-                  {cdhfAppointments.length}
+            {monthFilter !== ALL_MONTHS && outOfScopeMatches > 0 && (
+              <div className="mt-3 flex flex-col gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 sm:flex-row sm:items-center sm:justify-between">
+                <span>
+                  Hay {outOfScopeMatches} solicitud
+                  {outOfScopeMatches === 1 ? "" : "es"} en estado{" "}
+                  {activeStatusLabel.toLowerCase()} fuera de{" "}
+                  {monthLabel(monthFilter)}.
                 </span>
-              </TabsTrigger>
-              <TabsTrigger
-                value="itinerant"
-                className="h-10 gap-2 rounded-lg px-4 text-sm font-semibold data-[state=active]:bg-emerald-700 data-[state=active]:text-white"
-              >
-                <CalendarClock className="h-4 w-4" />
-                Turnos Itinerantes
-                <span className="rounded-full bg-white/20 px-2 py-0.5 text-xs">
-                  {itinerantAppointments.length}
-                </span>
-              </TabsTrigger>
-              {isAdmin && (
-                <TabsTrigger
-                  value="historial"
-                  className="h-10 gap-2 rounded-lg px-4 text-sm font-semibold data-[state=active]:bg-emerald-700 data-[state=active]:text-white"
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="shrink-0 border-amber-300 bg-white text-amber-900 hover:bg-amber-100"
+                  onClick={() => setMonthFilter(ALL_MONTHS)}
                 >
-                  <History className="h-4 w-4" />
-                  Historial
-                </TabsTrigger>
-              )}
-            </TabsList>
-
-            <TabsContent value="cdhf" className="space-y-4">
-              {loading ? (
-                <LoadingBlock label="Cargando citas CdHF..." />
-              ) : filteredCdhf.length === 0 ? (
-                <EmptyBlock
-                  title={`No hay citas CdHF para ${monthLabel(activeMonth)}`}
-                  subtitle="Las nuevas solicitudes de este mes aparecerán aquí."
-                />
-              ) : (
-                filteredCdhf.map(renderCdhfRow)
-              )}
-            </TabsContent>
-
-            <TabsContent value="itinerant" className="space-y-4">
-              {loading ? (
-                <LoadingBlock label="Cargando turnos itinerantes..." />
-              ) : filteredItinerant.length === 0 ? (
-                <EmptyBlock
-                  title={`No hay turnos itinerantes para ${monthLabel(
-                    activeMonth
-                  )}`}
-                  subtitle="Las nuevas solicitudes de este mes aparecerán aquí."
-                />
-              ) : (
-                filteredItinerant.map(renderItinerantRow)
-              )}
-            </TabsContent>
-
-            {isAdmin && (
-              <TabsContent value="historial">
-                <AuditHistory
-                  logs={auditLogs}
-                  loading={auditLoading}
-                  error={auditError}
-                  onRefresh={refreshAuditLogs}
-                />
-              </TabsContent>
+                  Ver todos los meses
+                </Button>
+              </div>
             )}
-          </Tabs>
-        </CardContent>
-      </Card>
+          </CardHeader>
+
+          <CardContent className="pt-6">
+            <Tabs
+              value={activeTab}
+              onValueChange={(value) => setActiveTab(value as PanelTab)}
+            >
+              <TabsList className="mb-4 flex h-auto w-full flex-col items-stretch gap-1 rounded-xl bg-slate-100 p-1 sm:inline-flex sm:w-auto sm:flex-row sm:items-center">
+                <TabsTrigger
+                  value="cdhf"
+                  className="h-10 w-full justify-start gap-2 rounded-lg px-3 text-xs font-semibold data-[state=active]:bg-emerald-700 data-[state=active]:text-white sm:w-auto sm:justify-center sm:px-4 sm:text-sm"
+                >
+                  <CalendarDays className="h-4 w-4 shrink-0" />
+                  Citas CdHF
+                  <span className="rounded-full bg-white/20 px-2 py-0.5 text-xs">
+                    {scopedCdhf.length}
+                  </span>
+                </TabsTrigger>
+                <TabsTrigger
+                  value="itinerant"
+                  className="h-10 w-full justify-start gap-2 rounded-lg px-3 text-xs font-semibold data-[state=active]:bg-emerald-700 data-[state=active]:text-white sm:w-auto sm:justify-center sm:px-4 sm:text-sm"
+                >
+                  <CalendarClock className="h-4 w-4 shrink-0" />
+                  Turnos Itinerantes
+                  <span className="rounded-full bg-white/20 px-2 py-0.5 text-xs">
+                    {scopedItinerant.length}
+                  </span>
+                </TabsTrigger>
+              </TabsList>
+
+              <TabsContent value="cdhf" className="mt-0 space-y-4">
+                {loading ? (
+                  <LoadingBlock label="Cargando citas CdHF..." />
+                ) : filteredCdhf.length === 0 ? (
+                  <EmptyBlock
+                    title={`No hay citas CdHF ${activeStatusWord}${emptyScopeSuffix}`}
+                    subtitle="Pruebe con otra tarjeta de estado o cambie el filtro de mes."
+                  />
+                ) : (
+                  filteredCdhf.map(renderCdhfRow)
+                )}
+              </TabsContent>
+
+              <TabsContent value="itinerant" className="mt-0 space-y-4">
+                {loading ? (
+                  <LoadingBlock label="Cargando turnos itinerantes..." />
+                ) : filteredItinerant.length === 0 ? (
+                  <EmptyBlock
+                    title={`No hay turnos itinerantes ${activeStatusWord}${emptyScopeSuffix}`}
+                    subtitle="Pruebe con otra tarjeta de estado o cambie el filtro de mes."
+                  />
+                ) : (
+                  filteredItinerant.map(renderItinerantRow)
+                )}
+              </TabsContent>
+            </Tabs>
+          </CardContent>
+        </Card>
+      )}
 
       <Dialog
         open={!!editTarget}

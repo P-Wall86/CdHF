@@ -23,9 +23,7 @@ import {
   CalendarClock,
   CheckCircle2,
   Inbox,
-  Info,
   Loader2,
-  LogOut,
   Plus,
   RefreshCw,
   UserCheck,
@@ -101,10 +99,8 @@ export default function ItinerantPanel({
   onUpdateItinerant,
   onCancelItinerant,
   canRequestItinerant = false,
-  onLogout,
 }: Props) {
   const [refreshing, setRefreshing] = useState(false);
-  const [logoutLoading, setLogoutLoading] = useState(false);
   const [takenRefreshKey, setTakenRefreshKey] = useState(0);
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
@@ -148,15 +144,6 @@ export default function ItinerantPanel({
     ) as HTMLInputElement | null;
     if (firstInput) {
       window.setTimeout(() => firstInput.focus(), 250);
-    }
-  };
-
-  const handleLogout = async () => {
-    setLogoutLoading(true);
-    try {
-      await onLogout();
-    } finally {
-      setLogoutLoading(false);
     }
   };
 
@@ -290,8 +277,8 @@ export default function ItinerantPanel({
               : "Perfil con permiso para solicitar y consultar turnos itinerantes de su unidad."}
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
-          {canShowRequestForm && (
+        {canShowRequestForm && (
+          <div className="flex flex-wrap gap-2">
             <Button
               type="button"
               className="gap-2 bg-emerald-700 hover:bg-emerald-800"
@@ -300,31 +287,8 @@ export default function ItinerantPanel({
               <Plus className="h-4 w-4" />
               Nueva solicitud
             </Button>
-          )}
-          <Button
-            type="button"
-            variant="outline"
-            className="gap-2 border-rose-300 text-rose-700 hover:bg-rose-50"
-            disabled={logoutLoading}
-            onClick={() => void handleLogout()}
-          >
-            {logoutLoading ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <LogOut className="h-4 w-4" />
-            )}
-            Cerrar sesión
-          </Button>
-        </div>
-      </div>
-
-      <div className="flex items-start gap-2.5 rounded-xl border border-teal-200 bg-teal-50 px-4 py-3 text-sm text-teal-900">
-        <Info className="mt-0.5 h-4 w-4 shrink-0 text-teal-700" />
-        <p>
-          {isAdmin
-            ? "Desde aquí puede solicitar turnos itinerantes y aprobar, rechazar o cancelar solicitudes. Los rechazos y las cancelaciones exigen un motivo, conservan el registro y liberan la fecha. También puede gestionarlos desde la pestaña «Administración»."
-            : "Las solicitudes quedan pendientes hasta que la administración las apruebe. La confirmación, el rechazo y la cancelación son gestionados exclusivamente por administración."}
-        </p>
+          </div>
+        )}
       </div>
 
       {canShowRequestForm && (

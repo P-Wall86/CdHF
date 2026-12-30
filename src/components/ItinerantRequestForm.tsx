@@ -21,6 +21,7 @@ import {
   CalendarClock,
   CalendarDays,
   CheckCircle2,
+  ChevronDown,
   Clock,
   Loader2,
   Snowflake,
@@ -33,7 +34,6 @@ import type {
 } from "@/hooks/useItinerantAppointments";
 import {
   formatDateDMY,
-  getActiveQuarter,
   getItinerantDaysInQuarter,
   getItinerantSeason,
   getItinerantSeasonLabel,
@@ -130,7 +130,7 @@ function validateItinerantForm(
       "El horario seleccionado no corresponde a la temporada de la fecha elegida. Seleccione un horario válido.";
   }
   if (!form.full_name.trim()) errors.full_name = "Ingrese el nombre.";
-  if (!form.calling.trim()) errors.calling = "Ingrese el llamamiento.";
+  if (!form.calling.trim()) errors.calling = "Seleccione el llamamiento.";
   if (!form.unit.trim()) errors.unit = "Ingrese barrio o rama.";
   if (!form.phone.trim()) errors.phone = "Ingrese un teléfono de contacto.";
   return errors;
@@ -178,6 +178,7 @@ export default function ItinerantRequestForm({
   const [todayKey, setTodayKey] = useState(() => toLocalDateKey(new Date()));
   const [quarterOffset, setQuarterOffset] = useState<0 | 1>(0);
   const [allowExceptionalSundays, setAllowExceptionalSundays] = useState(false);
+  const [aboutExpanded, setAboutExpanded] = useState(false);
 
   const canSubmitItinerant =
     Boolean(onCreateItinerant) && (canRequestItinerant || isAdmin);
@@ -199,15 +200,15 @@ export default function ItinerantRequestForm({
     };
   }, []);
 
-  const activeQuarter = useMemo(
-    () => getActiveQuarter(parseLocalDate(todayKey) ?? new Date()),
-    [todayKey]
-  );
-  const nextQuarter = useMemo(
+  const firstQuarter = useMemo(
     () => getQuarterByOffset(1, parseLocalDate(todayKey) ?? new Date()),
     [todayKey]
   );
-  const displayedQuarter = quarterOffset === 0 ? activeQuarter : nextQuarter;
+  const nextQuarter = useMemo(
+    () => getQuarterByOffset(2, parseLocalDate(todayKey) ?? new Date()),
+    [todayKey]
+  );
+  const displayedQuarter = quarterOffset === 0 ? firstQuarter : nextQuarter;
 
   const quarterDays = useMemo(
     () =>
@@ -527,15 +528,21 @@ export default function ItinerantRequestForm({
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="itinerant-calling">Llamamiento</Label>
-                  <Input
-                    id="itinerant-calling"
-                    placeholder="Ej. Líder T&HF, Consultor"
+                  <Select
                     value={itinerantForm.calling}
-                    onChange={(e) =>
-                      setItinerantField("calling", e.target.value)
+                    onValueChange={(value) =>
+                      setItinerantField("calling", value)
                     }
                     disabled={itinerantSubmitting}
-                  />
+                  >
+                    <SelectTrigger id="itinerant-calling" className="bg-white">
+                      <SelectValue placeholder="Seleccione el llamamiento" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="Líder T&HF">Líder T&HF</SelectItem>
+                      <SelectItem value="Consultor">Consultor</SelectItem>
+                    </SelectContent>
+                  </Select>
                   {itinerantErrors.calling && (
                     <p className="text-xs text-rose-600">
                       {itinerantErrors.calling}
@@ -623,10 +630,10 @@ export default function ItinerantRequestForm({
                     }`}
                   >
                     <span className="text-xs font-semibold uppercase tracking-wide opacity-90">
-                      Trimestre actual
+                      Próximo trimestre
                     </span>
                     <span className="text-sm font-semibold">
-                      {activeQuarter.label}
+                      {firstQuarter.label}
                     </span>
                   </button>
                   <button
@@ -701,7 +708,7 @@ export default function ItinerantRequestForm({
                     <div className="flex flex-col gap-3 rounded-xl border border-dashed border-slate-300 bg-white px-4 py-4 text-sm text-slate-600 sm:flex-row sm:items-center sm:justify-between">
                       <span>
                         {quarterOffset === 0
-                          ? `No quedan sábados disponibles en ${activeQuarter.label}. Puede consultar el siguiente trimestre.`
+                          ? `No quedan sábados disponibles en ${firstQuarter.label}. Puede consultar el siguiente trimestre.`
                           : `No se encontraron sábados en ${displayedQuarter.label}.`}
                       </span>
                       {quarterOffset === 0 && (
@@ -740,25 +747,13 @@ export default function ItinerantRequestForm({
                   </div>
                 )}
 
-                <div className="space-y-1.5 border-t border-slate-200 pt-3">
-                  <p className="text-xs text-slate-500">
-                    Fecha seleccionada:{" "}
-                    <strong className="text-slate-700">
-                      {itinerantForm.date
-                        ? formatDateDMY(itinerantForm.date)
-                        : "ninguna (elija una tarjeta)"}
-                    </strong>
-                    . Solo puede seleccionar sábados desde las tarjetas (o
-                    domingos cuando la opción excepcional está habilitada). Un
-                    turno por día: las fechas ocupadas no se pueden seleccionar
-                    y las canceladas quedan libres nuevamente.
-                  </p>
-                  {itinerantErrors.date && (
+                {itinerantErrors.date && (
+                  <div className="border-t border-slate-200 pt-3">
                     <p className="text-xs text-rose-600">
                       {itinerantErrors.date}
                     </p>
-                  )}
-                </div>
+                  </div>
+                )}
               </div>
 
               <div className="space-y-2.5 rounded-2xl border border-slate-200 bg-slate-50/50 p-4">
@@ -798,18 +793,6 @@ export default function ItinerantRequestForm({
                     ))}
                   </SelectContent>
                 </Select>
-                <p className="text-xs text-slate-500">
-                  {selectedSeason === "winter"
-                    ? "Invierno (21/06 al 21/09): horario itinerante de 16:00 a 18:00 (turno a las 16:00)."
-                    : selectedSeason === "autumn"
-                      ? "Otoño (21/03 al 20/06): horario estándar itinerante de 17:00 a 19:00 (turno a las 17:00)."
-                      : selectedSeason === "spring"
-                        ? "Primavera (22/09 al 20/12): horario estándar itinerante de 17:00 a 19:00 (turno a las 17:00)."
-                        : "Verano (21/12 al 20/03): horario itinerante de 17:00 a 19:00 (turno a las 17:00)."}{" "}
-                  Al cambiar la fecha a otra temporada, el horario se valida o
-                  reinicia automáticamente. No se usan los horarios entre semana
-                  del CdHF.
-                </p>
                 {itinerantErrors.time && (
                   <p className="text-xs text-rose-600">
                     {itinerantErrors.time}
@@ -850,13 +833,29 @@ export default function ItinerantRequestForm({
 
       <div className="space-y-6">
         <Card className="rounded-2xl border-slate-200 bg-white shadow-sm">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 font-serif text-lg text-slate-800">
+          <button
+            type="button"
+            onClick={() => setAboutExpanded((prev) => !prev)}
+            aria-expanded={aboutExpanded}
+            aria-controls="itinerant-about-content"
+            className="flex w-full items-center justify-between gap-3 rounded-t-2xl px-6 py-5 text-left lg:pointer-events-none lg:cursor-default"
+          >
+            <span className="flex items-center gap-2 font-serif text-lg font-semibold text-slate-800">
               <CalendarClock className="h-5 w-5 text-emerald-700" />
               Sobre los turnos itinerantes
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-3 text-sm text-slate-600">
+            </span>
+            <ChevronDown
+              className={`h-5 w-5 shrink-0 text-slate-500 transition-transform lg:hidden ${
+                aboutExpanded ? "rotate-180" : ""
+              }`}
+            />
+          </button>
+          <div
+            id="itinerant-about-content"
+            className={`space-y-3 px-6 pb-6 text-sm text-slate-600 ${
+              aboutExpanded ? "block" : "hidden"
+            } lg:block`}
+          >
             <p>
               Los turnos itinerantes se realizan los <strong>sábados</strong> y,
               únicamente de forma excepcional, los <strong>domingos</strong>{" "}
@@ -887,7 +886,7 @@ export default function ItinerantRequestForm({
               <strong className="text-rose-600">«No disponible»</strong> ya
               tienen un turno asignado.
             </p>
-          </CardContent>
+          </div>
         </Card>
       </div>
     </div>

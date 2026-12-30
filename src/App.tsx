@@ -15,11 +15,7 @@ import ItinerantPanel from "@/components/ItinerantPanel";
 import ErrorScreen from "@/components/ErrorScreen";
 import { supabaseConfigError } from "@/lib/supabase";
 import { profileRoleLabels } from "@/utils/roles";
-import {
-  getUpcomingCdhfDates,
-  monthKeyFromDate,
-  toLocalDateKey,
-} from "@/utils/dates";
+import { getUpcomingCdhfDates, toLocalDateKey } from "@/utils/dates";
 import { useAuth } from "@/hooks/useAuth";
 import { useScheduleData } from "@/hooks/useScheduleData";
 import { useCdhfAppointments } from "@/hooks/useCdhfAppointments";
@@ -140,13 +136,10 @@ function AgendaApp() {
     );
   }
 
-  const monthItinerantAppointments = itinerantAppointments.filter(
-    (appointment) => monthKeyFromDate(appointment.date) === cdhfActiveMonth
-  );
   const pendingCount =
     cdhfAppointments.filter((appointment) => appointment.status === "pending")
       .length +
-    monthItinerantAppointments.filter(
+    itinerantAppointments.filter(
       (appointment) => appointment.status === "pending"
     ).length;
 
@@ -201,41 +194,43 @@ function AgendaApp() {
 
         <Tabs value={tab} onValueChange={setTab} className="w-full">
           {user && (
-            <TabsList className="mb-6 h-12 rounded-xl bg-white p-1 shadow-sm ring-1 ring-slate-200">
-              <TabsTrigger
-                value="solicitar"
-                className="h-10 gap-2 rounded-lg px-5 text-sm font-semibold data-[state=active]:bg-emerald-700 data-[state=active]:text-white"
-              >
-                <Sparkles className="h-4 w-4" />
-                Solicitar cita
-              </TabsTrigger>
-              {showItinerantTab && (
+            <div className="mb-6 flex justify-center">
+              <TabsList className="flex h-auto w-full flex-col items-stretch gap-1 rounded-xl bg-white p-1 shadow-sm ring-1 ring-slate-200 sm:h-12 sm:w-auto sm:flex-row sm:items-center sm:justify-center">
                 <TabsTrigger
-                  value="itinerantes"
-                  className="h-10 gap-2 rounded-lg px-5 text-sm font-semibold data-[state=active]:bg-emerald-700 data-[state=active]:text-white"
+                  value="solicitar"
+                  className="h-10 w-full min-w-0 justify-center gap-2 rounded-lg px-3 text-sm font-semibold data-[state=active]:bg-emerald-700 data-[state=active]:text-white sm:w-auto sm:px-5"
                 >
-                  <CalendarClock className="h-4 w-4" />
-                  Itinerantes
-                  <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-xs text-emerald-800">
-                    {itinerantAppointments.length}
-                  </span>
+                  <Sparkles className="h-4 w-4 shrink-0" />
+                  Solicitar cita
                 </TabsTrigger>
-              )}
-              {showAdminTab && (
-                <TabsTrigger
-                  value="admin"
-                  className="h-10 gap-2 rounded-lg px-5 text-sm font-semibold data-[state=active]:bg-emerald-700 data-[state=active]:text-white"
-                >
-                  <ClipboardList className="h-4 w-4" />
-                  Administración
-                  {isAdmin && pendingCount > 0 && (
-                    <span className="ml-1 rounded-full bg-amber-400 px-2 py-0.5 text-xs font-bold text-emerald-950">
-                      {pendingCount}
+                {showItinerantTab && (
+                  <TabsTrigger
+                    value="itinerantes"
+                    className="h-10 w-full min-w-0 justify-center gap-2 rounded-lg px-3 text-sm font-semibold data-[state=active]:bg-emerald-700 data-[state=active]:text-white sm:w-auto sm:px-5"
+                  >
+                    <CalendarClock className="h-4 w-4 shrink-0" />
+                    Itinerantes
+                    <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-xs text-emerald-800">
+                      {itinerantAppointments.length}
                     </span>
-                  )}
-                </TabsTrigger>
-              )}
-            </TabsList>
+                  </TabsTrigger>
+                )}
+                {showAdminTab && (
+                  <TabsTrigger
+                    value="admin"
+                    className="h-10 w-full min-w-0 justify-center gap-2 rounded-lg px-3 text-sm font-semibold data-[state=active]:bg-emerald-700 data-[state=active]:text-white sm:w-auto sm:px-5"
+                  >
+                    <ClipboardList className="h-4 w-4 shrink-0" />
+                    Administración
+                    {isAdmin && pendingCount > 0 && (
+                      <span className="ml-1 rounded-full bg-amber-400 px-2 py-0.5 text-xs font-bold text-emerald-950">
+                        {pendingCount}
+                      </span>
+                    )}
+                  </TabsTrigger>
+                )}
+              </TabsList>
+            </div>
           )}
 
           <TabsContent value="solicitar">
@@ -301,6 +296,7 @@ function AgendaApp() {
                     await signOut();
                   }}
                   isAdmin={isAdmin}
+                  adminName={profile?.full_name ?? null}
                   onCreateUser={createManagedUser}
                 />
               ) : user ? (

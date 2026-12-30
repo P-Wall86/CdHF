@@ -382,43 +382,39 @@ export function useCdhfAppointments({
       syncOccupiedSlot(row);
       setAppointments((prev) => {
         const exists = prev.some((item) => item.id === row.id);
-        if (!exists) return prev;
-        if (monthKeyFromDate(row.date) !== activeMonth) {
-          return prev.filter((item) => item.id !== row.id);
-        }
-        return sortAppointments(
-          prev.map((item) => (item.id === row.id ? row : item))
-        );
+        const next = exists
+          ? prev.map((item) => (item.id === row.id ? row : item))
+          : [...prev, row];
+        return sortAppointments(next);
       });
     },
-    [activeMonth, syncOccupiedSlot]
+    [syncOccupiedSlot]
   );
 
   const refresh = useCallback(
     async (
       month?: string
     ): Promise<CdhfAppointmentsResult<CdhfAppointment[]>> => {
-      const targetMonth = month ?? activeMonth;
-      if (!isValidMonthKey(targetMonth)) {
-        const message = "El mes indicado no es válido.";
-        setError(message);
-        return { data: null, error: message };
+      if (month !== undefined) {
+        if (!isValidMonthKey(month)) {
+          const message = "El mes indicado no es válido.";
+          setError(message);
+          return { data: null, error: message };
+        }
+        setActiveMonthState(month);
       }
 
       setLoading(true);
       setError(null);
-      if (targetMonth !== activeMonth) {
-        setActiveMonthState(targetMonth);
-      }
-
-      const { start, end } = getMonthRange(targetMonth);
 
       try {
+        // Admin RLS can read every appointment, so load all months instead of
+        // only the active month. This prevents appointments from other months
+        // (e.g. January and February 2027) from disappearing from the admin
+        // counters and lists when the month selector is on a different month.
         const { data, error: queryError } = await db
           .from("cdhf_appointments")
           .select("*")
-          .gte("date", start)
-          .lt("date", end)
           .order("date", { ascending: true })
           .order("time", { ascending: true });
 
@@ -429,18 +425,14 @@ export function useCdhfAppointments({
         if (queryError) {
           const message = translateError(
             queryError,
-            "No se pudieron cargar las citas del mes."
+            "No se pudieron cargar las citas CdHF."
           );
           setError(message);
           setLoading(false);
           return { data: null, error: message };
         }
 
-        const rows = sortAppointments(
-          (data ?? []).filter(
-            (row) => monthKeyFromDate(row.date) === targetMonth
-          )
-        );
+        const rows = sortAppointments((data ?? []) as CdhfAppointment[]);
         setAppointments(rows);
         setOccupiedSlots((prev) =>
           mergeOccupiedSlots(prev, rows.map(toOccupiedSlot))
@@ -454,14 +446,14 @@ export function useCdhfAppointments({
         }
         const message = translateError(
           unexpectedError,
-          "No se pudieron cargar las citas del mes."
+          "No se pudieron cargar las citas CdHF."
         );
         setError(message);
         setLoading(false);
         return { data: null, error: message };
       }
     },
-    [activeMonth]
+    []
   );
 
   const fetchAdminOccupiedSlots = useCallback(
@@ -644,7 +636,7 @@ export function useCdhfAppointments({
           };
         }
         const created = data as CdhfAppointment;
-        syncOccupiedSlot(created);
+        syncAppointment(created);
         return { data: created, error: null };
       }
 
