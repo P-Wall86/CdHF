@@ -358,6 +358,9 @@ export function useCdhfAppointments({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const mountedRef = useRef(true);
+  // Tracks the last known date/time of each appointment so slot changes can
+  // clear stale synthetic ("YYYY-MM-DDTHH:MM") availability rows immediately.
+  const knownSlotsRef = useRef(new Map<string, { date: string; time: string }>());
 
   useEffect(() => {
     mountedRef.current = true;
@@ -370,16 +373,66 @@ export function useCdhfAppointments({
     setActiveMonthState(month);
   }, []);
 
-  const syncOccupiedSlot = useCallback(
-    (row: Pick<CdhfAppointment, "id" | "date" | "time" | "status">) => {
-      setOccupiedSlots((prev) => mergeOccupiedSlots(prev, [toOccupiedSlot(row)]));
+  const rememberSlot = useCallback(
+    (row: Pick<CdhfAppointment, "id" | "date" | "time">) => {
+      const slot = toOccupiedSlot({
+        ...row,
+        status: "confirmed",
+      });
+      knownSlotsRef.current.set(row.id, {
+        date: slot.date,
+        time: slot.time,
+      });
     },
     []
   );
 
+  const syncOccupiedSlot = useCallback(
+    (row: Pick<CdhfAppointment, "id" | "date" | "time" | "status">) => {
+      rememberSlot(row);
+      setOccupiedSlots((prev) => {
+        const slot = toOccupiedSlot(row);
+        const cleaned = prev.filter((item) => {
+          if (item.id === row.id) return true;
+          const isSynthetic =
+            item.id === `${item.date}T${item.time}`;
+          if (!isSynthetic) return true;
+          return !(item.date === slot.date && item.time === slot.time);
+        });
+        return mergeOccupiedSlots(cleaned, [slot]);
+      });
+    },
+    [rememberSlot]
+  );
+
   const syncAppointment = useCallback(
     (row: CdhfAppointment) => {
-      syncOccupiedSlot(row);
+      const nextSlot = toOccupiedSlot(row);
+      const previousSlot = knownSlotsRef.current.get(row.id);
+      knownSlotsRef.current.set(row.id, {
+        date: nextSlot.date,
+        time: nextSlot.time,
+      });
+      setOccupiedSlots((prev) => {
+        const cleaned = prev.filter((item) => {
+          if (item.id === row.id) return true;
+          const isSynthetic =
+            item.id === `${item.date}T${item.time}`;
+          if (!isSynthetic) return true;
+          if (item.date === nextSlot.date && item.time === nextSlot.time) {
+            return false;
+          }
+          if (
+            previousSlot &&
+            item.date === previousSlot.date &&
+            item.time === previousSlot.time
+          ) {
+            return false;
+          }
+          return true;
+        });
+        return mergeOccupiedSlots(cleaned, [nextSlot]);
+      });
       setAppointments((prev) => {
         const exists = prev.some((item) => item.id === row.id);
         const next = exists
@@ -388,7 +441,7 @@ export function useCdhfAppointments({
         return sortAppointments(next);
       });
     },
-    [syncOccupiedSlot]
+    []
   );
 
   const refresh = useCallback(
@@ -433,6 +486,7 @@ export function useCdhfAppointments({
         }
 
         const rows = sortAppointments((data ?? []) as CdhfAppointment[]);
+        for (const row of rows) rememberSlot(row);
         setAppointments(rows);
         setOccupiedSlots((prev) =>
           mergeOccupiedSlots(prev, rows.map(toOccupiedSlot))
@@ -453,7 +507,7 @@ export function useCdhfAppointments({
         return { data: null, error: message };
       }
     },
-    []
+    [rememberSlot]
   );
 
   const fetchAdminOccupiedSlots = useCallback(
@@ -733,12 +787,14 @@ export function useCdhfAppointments({
         };
       }
 
+      const rows = sortAppointments((data ?? []) as CdhfAppointment[]);
+      for (const row of rows) rememberSlot(row);
       return {
-        data: sortAppointments((data ?? []) as CdhfAppointment[]),
+        data: rows,
         error: null,
       };
     },
-    []
+    [rememberSlot]
   );
 
   const updateByPhone = useCallback(

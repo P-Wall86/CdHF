@@ -296,6 +296,33 @@ function formatTime(time: string): string {
   return time.slice(0, 5);
 }
 
+/**
+ * Removes the appointment being edited from the occupancy list, both by its
+ * real id and by its current date/time when an availability RPC only exposes
+ * synthetic "YYYY-MM-DDTHH:MM" slot ids.
+ */
+function omitEditedAppointmentSlots<
+  T extends { id: string; date: string; time: string },
+>(
+  slots: T[],
+  appointment?: Pick<CdhfAppointment, "id" | "date" | "time"> | null
+): T[] {
+  if (!appointment) return slots;
+  const appointmentTime = formatTime(appointment.time);
+  return slots.filter((slot) => {
+    if (slot.id === appointment.id) return false;
+    const slotTime = formatTime(slot.time);
+    const isSyntheticSlot =
+      slot.id === `${slot.date}T${slotTime}` ||
+      slot.id === `${slot.date}T${slot.time}`;
+    return !(
+      isSyntheticSlot &&
+      slot.date === appointment.date &&
+      slotTime === appointmentTime
+    );
+  });
+}
+
 function weekdayName(weekday: number): string {
   const names = [
     "Domingo",
@@ -460,7 +487,7 @@ function CdhfFields({
   onPatch,
   knownAppointments,
   blockedDates,
-  excludeAppointmentId,
+  excludeAppointment,
   availabilityError,
   availabilityLoading,
   onRetryAvailability,
@@ -472,15 +499,19 @@ function CdhfFields({
   onPatch: (patch: Partial<CdhfForm>) => void;
   knownAppointments: CdhfOccupiedSlot[];
   blockedDates: BlockedDate[];
-  excludeAppointmentId?: string;
+  excludeAppointment?: Pick<CdhfAppointment, "id" | "date" | "time"> | null;
   availabilityError?: string | null;
   availabilityLoading?: boolean;
   onRetryAvailability?: () => void;
 }) {
   const bookingStartKey = useMemo(() => getCdhfBookingStartKey(new Date()), []);
   const occupiedKeys = useMemo(
-    () => getBookedCdhfSlotKeys(knownAppointments, excludeAppointmentId),
-    [knownAppointments, excludeAppointmentId]
+    () =>
+      getBookedCdhfSlotKeys(
+        omitEditedAppointmentSlots(knownAppointments, excludeAppointment),
+        excludeAppointment?.id
+      ),
+    [knownAppointments, excludeAppointment]
   );
   const blockedDateSet = useMemo(
     () =>
@@ -1072,14 +1103,17 @@ export default function RequestForm({
 
   const findDateTimeErrors = (
     form: CdhfForm,
-    excludeId?: string
+    excludeAppointment?: Pick<CdhfAppointment, "id" | "date" | "time"> | null
   ): FormErrors => {
     const extra: FormErrors = {};
     if (!form.date || !form.time) return extra;
     if (blockedDateSet.has(form.date)) {
       extra.date = "La fecha seleccionada está bloqueada. Elija otra fecha.";
     } else {
-      const occupied = getBookedCdhfSlotKeys(knownAppointments, excludeId);
+      const occupied = getBookedCdhfSlotKeys(
+        omitEditedAppointmentSlots(knownAppointments, excludeAppointment),
+        excludeAppointment?.id
+      );
       if (occupied.has(cdhfSlotKey(form.date, form.time))) {
         extra.time = "Este horario está reservado (Ocupado). Elija otro horario.";
       }
@@ -1268,7 +1302,7 @@ export default function RequestForm({
 
     const errors = {
       ...validateCdhfForm(manageForm),
-      ...findDateTimeErrors(manageForm, appointment.id),
+      ...findDateTimeErrors(manageForm, appointment),
     };
     if (availabilityError) {
       errors.date =
@@ -1297,7 +1331,10 @@ export default function RequestForm({
           return;
         }
         const liveOccupied = getBookedCdhfSlotKeys(
-          [...knownAppointments, ...liveCheck.data],
+          omitEditedAppointmentSlots(
+            [...knownAppointments, ...liveCheck.data],
+            appointment
+          ),
           appointment.id
         );
         if (liveOccupied.has(cdhfSlotKey(manageForm.date, manageForm.time))) {
@@ -1318,12 +1355,47 @@ export default function RequestForm({
       if (result.error || !result.data) {
         setUpdateError(result.error ?? "No se pudo actualizar el turno.");
       } else {
+        const updated = result.data;
         const phoneChanged =
-          result.data.phone.trim() !== appointment.phone.trim();
-        upsertLocalBooked(result.data);
-        applyManagedUpdate(result.data);
+          updated.phone.trim() !== appointment.phone.trim();
+        const previousTime = formatTime(appointment.time);
+        const updatedTime = formatTime(updated.time);
+        const hasMovedSlot =
+          updated.date !== appointment.date ||
+          updatedTime !== previousTime;
+
+        // Free the previous slot immediately in local state (including
+        // synthetic availability rows from public RPCs) and keep the updated
+        // appointment occupied in its new slot.
+        setFetchedOccupiedSlots((prev) =>
+          prev.filter((slot) => {
+            if (slot.id === appointment.id || slot.id === updated.id) {
+              return false;
+            }
+            if (slot.id !== `${slot.date}T${formatTime(slot.time)}`) {
+              return true;
+            }
+            const isPreviousSlot =
+              slot.date === appointment.date &&
+              formatTime(slot.time) === previousTime;
+            const isUpdatedSlot =
+              slot.date === updated.date &&
+              formatTime(slot.time) === updatedTime;
+            return !(isPreviousSlot || isUpdatedSlot);
+          })
+        );
+        upsertLocalBooked(updated);
+        applyManagedUpdate(updated);
         setEditingId(null);
         setManageErrors({});
+        if (hasMovedSlot) {
+          const affectedDates = Array.from(
+            new Set([appointment.date, updated.date].filter(Boolean))
+          );
+          await Promise.all(
+            affectedDates.map((date) => refreshAvailability(date, date))
+          );
+        }
         setUpdateSuccess(
           phoneChanged
             ? "Turno actualizado correctamente. Use el nuevo teléfono para futuras consultas."
@@ -1823,7 +1895,7 @@ export default function RequestForm({
                                 onPatch={patchManageForm}
                                 knownAppointments={knownAppointments}
                                 blockedDates={blockedDates}
-                                excludeAppointmentId={appointment.id}
+                                excludeAppointment={appointment}
                                 availabilityError={availabilityError}
                                 availabilityLoading={availabilityLoading}
                                 onRetryAvailability={

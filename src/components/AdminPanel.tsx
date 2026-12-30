@@ -309,6 +309,33 @@ function formatTime(time: string): string {
   return time.slice(0, 5);
 }
 
+/**
+ * Excludes the appointment being edited from occupancy checks by its real id
+ * and also ignores synthetic "YYYY-MM-DDTHH:MM" availability rows for its
+ * current slot (public availability RPCs may not expose appointment ids).
+ */
+function omitEditedAppointmentSlots<
+  T extends { id: string; date: string; time: string },
+>(
+  slots: T[],
+  appointment?: Pick<CdhfAppointment, "id" | "date" | "time"> | null
+): T[] {
+  if (!appointment) return slots;
+  const appointmentTime = formatTime(appointment.time);
+  return slots.filter((slot) => {
+    if (slot.id === appointment.id) return false;
+    const slotTime = formatTime(slot.time);
+    const isSyntheticSlot =
+      slot.id === `${slot.date}T${slotTime}` ||
+      slot.id === `${slot.date}T${slot.time}`;
+    return !(
+      isSyntheticSlot &&
+      slot.date === appointment.date &&
+      slotTime === appointmentTime
+    );
+  });
+}
+
 function ErrorBanner({ message }: { message: string | null }) {
   if (!message) return null;
   return (
@@ -629,7 +656,10 @@ export default function AdminPanel({
   const cdhfEditOccupiedKeys = useMemo(() => {
     if (editTarget?.kind !== "cdhf") return new Set<string>();
     return getBookedCdhfSlotKeys(
-      [...cdhfAppointments, ...cdhfOccupiedSlots, ...editOccupiedSlots],
+      omitEditedAppointmentSlots(
+        [...cdhfAppointments, ...cdhfOccupiedSlots, ...editOccupiedSlots],
+        editTarget.appointment
+      ),
       editTarget.appointment.id
     );
   }, [
@@ -720,6 +750,7 @@ export default function AdminPanel({
         }
         setFeedbackSuccess("Cita CdHF actualizada correctamente.");
         setEditTarget(null);
+        setEditOccupiedSlots([]);
       } else {
         if (
           !itinerantEditForm.full_name.trim() ||
