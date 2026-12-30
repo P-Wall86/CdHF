@@ -5,6 +5,7 @@ import {
   CalendarClock,
   ClipboardList,
   Loader2,
+  LogIn,
   LogOut,
   Sparkles,
 } from "lucide-react";
@@ -165,10 +166,34 @@ function AgendaApp() {
   return (
     <div className="flex min-h-screen flex-col bg-gradient-to-b from-emerald-50 via-slate-50 to-slate-100">
       <header className="border-b border-emerald-900/10 bg-gradient-to-r from-emerald-800 via-teal-800 to-emerald-700 text-white shadow-md">
-        <div className="mx-auto max-w-4xl px-6 py-6 text-center sm:py-7">
-          <h1 className="font-serif text-2xl font-bold tracking-tight sm:text-3xl">
-            Centro FamilySearch — Estaca Posadas
-          </h1>
+        <div className="mx-auto max-w-6xl px-4 py-5 sm:px-6 sm:py-7">
+          <div className="flex flex-col items-center gap-3 lg:flex-row lg:items-center lg:justify-between lg:gap-4">
+            <div className="hidden w-40 shrink-0 lg:block" aria-hidden="true" />
+            <div className="min-w-0 flex-1 text-center">
+              <h1 className="break-words font-serif text-xl font-bold leading-snug tracking-tight sm:text-2xl md:text-3xl">
+                Centro de Historia Familiar - Estaca Posadas
+              </h1>
+              <p className="mt-1.5 text-xs font-medium tracking-wide text-emerald-50/85 sm:text-sm">
+                Gestión de turnos
+              </p>
+            </div>
+            {!user ? (
+              <div className="flex w-full justify-center lg:w-40 lg:shrink-0 lg:justify-end">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="h-8 gap-1.5 rounded-lg border border-white/25 bg-white/10 px-3 text-xs font-medium text-emerald-50 hover:bg-white/20 hover:text-white sm:h-9 sm:text-sm"
+                  onClick={openLeadersPanel}
+                >
+                  <LogIn className="h-4 w-4" />
+                  Panel de líderes
+                </Button>
+              </div>
+            ) : (
+              <div className="hidden w-40 shrink-0 lg:block" aria-hidden="true" />
+            )}
+          </div>
         </div>
       </header>
 
@@ -248,17 +273,6 @@ function AgendaApp() {
               blockedDates={blockedDates}
               onFetchOccupiedSlots={fetchCdhfOccupiedSlots}
             />
-            {!user && (
-              <p className="mt-6 text-center text-sm text-slate-600">
-                <button
-                  type="button"
-                  onClick={openLeadersPanel}
-                  className="font-medium text-emerald-700 underline-offset-4 transition hover:text-emerald-900 hover:underline"
-                >
-                  Panel de líderes
-                </button>
-              </p>
-            )}
           </TabsContent>
 
           {showItinerantTab && (
@@ -346,8 +360,11 @@ function AgendaApp() {
       </main>
 
       <footer className="border-t border-slate-200 bg-white/60 py-6 text-center text-xs text-slate-500">
-        <div className="mx-auto max-w-4xl px-6">
-          <span>Centro de Atención FamilySearch — Estaca Posadas</span>
+        <div className="mx-auto max-w-4xl px-4 sm:px-6">
+          <span className="break-words">
+            © {new Date().getFullYear()} Centro de Historia Familiar · Estaca
+            Posadas — Tecnología Estaca Posadas
+          </span>
         </div>
       </footer>
     </div>
