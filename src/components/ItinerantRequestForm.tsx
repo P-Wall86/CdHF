@@ -588,22 +588,10 @@ export default function ItinerantRequestForm({
               <div className="space-y-4 rounded-2xl border border-slate-200 bg-slate-50/50 p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="space-y-0.5">
-                    <Label className="flex items-center gap-1.5 text-sm font-semibold text-emerald-900">
+                    <Label className="flex items-center gap-1.5 text-[15px] font-semibold text-emerald-900">
                       <CalendarDays className="h-4 w-4 text-emerald-700" />
                       Fechas disponibles
                     </Label>
-                    <p className="text-xs text-slate-600">
-                      Trimestre:{" "}
-                      <strong className="font-semibold text-emerald-800">
-                        {quarterDays.label}
-                      </strong>{" "}
-                      ({displayedQuarter.year})
-                      {quarterOffset === 1 && (
-                        <span className="ml-2 inline-flex rounded-md bg-teal-100 px-2 py-0.5 text-[11px] font-medium text-teal-800">
-                          Vista anticipada
-                        </span>
-                      )}
-                    </p>
                   </div>
                   {takenDatesLoading && (
                     <span className="flex items-center gap-1 text-xs text-slate-500">

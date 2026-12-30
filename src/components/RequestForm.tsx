@@ -357,7 +357,6 @@ function buildWhatsAppReceiptMessage(appointment: CdhfAppointment): string {
     `Horario: ${formatCdhfSlotWithHs(appointment)}`,
     `Personas: ${getAppointmentPeopleCount(appointment)}`,
     `Estado: ${statusLabels[appointment.status] ?? appointment.status}`,
-    `Código de gestión: ${appointment.management_code}`,
     `Consulta por teléfono: ${appointment.phone}`,
     "Centro FamilySearch · Estaca Posadas"
   );
@@ -1463,14 +1462,6 @@ export default function RequestForm({
                       <strong className="text-slate-800">
                         {statusLabels[createdCdhf.status] ??
                           createdCdhf.status}
-                      </strong>
-                    </p>
-                    <p>
-                      <span className="text-slate-500">
-                        Código de gestión:{" "}
-                      </span>
-                      <strong className="font-mono text-slate-800">
-                        {createdCdhf.management_code}
                       </strong>
                     </p>
                   </div>

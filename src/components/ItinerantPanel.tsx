@@ -24,9 +24,9 @@ import {
   CheckCircle2,
   Inbox,
   Loader2,
+  LogOut,
   Plus,
   RefreshCw,
-  UserCheck,
   XCircle,
 } from "lucide-react";
 import type {
@@ -99,8 +99,10 @@ export default function ItinerantPanel({
   onUpdateItinerant,
   onCancelItinerant,
   canRequestItinerant = false,
+  onLogout,
 }: Props) {
   const [refreshing, setRefreshing] = useState(false);
+  const [logoutLoading, setLogoutLoading] = useState(false);
   const [takenRefreshKey, setTakenRefreshKey] = useState(0);
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
@@ -144,6 +146,15 @@ export default function ItinerantPanel({
     ) as HTMLInputElement | null;
     if (firstInput) {
       window.setTimeout(() => firstInput.focus(), 250);
+    }
+  };
+
+  const handleLogout = async () => {
+    setLogoutLoading(true);
+    try {
+      await onLogout();
+    } finally {
+      setLogoutLoading(false);
     }
   };
 
@@ -253,7 +264,6 @@ export default function ItinerantPanel({
       <div className="flex flex-col gap-4 rounded-2xl border border-emerald-900/10 bg-white p-6 shadow-md sm:flex-row sm:items-center sm:justify-between">
         <div className="space-y-1.5">
           <div className="flex flex-wrap items-center gap-2">
-            <UserCheck className="h-5 w-5 text-emerald-700" />
             <span className="font-serif text-xl font-bold text-emerald-900">
               {profile?.full_name || "Sesión iniciada"}
             </span>
@@ -271,21 +281,22 @@ export default function ItinerantPanel({
           {profile?.unit && (
             <p className="text-sm text-slate-600">{profile.unit}</p>
           )}
-          <p className="text-xs text-slate-500">
-            {isAdmin
-              ? "Acceso de administración: solicitudes, aprobaciones, rechazos y cancelaciones."
-              : "Perfil con permiso para solicitar y consultar turnos itinerantes de su unidad."}
-          </p>
         </div>
-        {canShowRequestForm && (
+        {!isAdmin && (
           <div className="flex flex-wrap gap-2">
             <Button
               type="button"
-              className="gap-2 bg-emerald-700 hover:bg-emerald-800"
-              onClick={handleNewRequest}
+              variant="outline"
+              className="gap-2 border-rose-300 text-rose-700 hover:bg-rose-50"
+              disabled={logoutLoading}
+              onClick={() => void handleLogout()}
             >
-              <Plus className="h-4 w-4" />
-              Nueva solicitud
+              {logoutLoading ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <LogOut className="h-4 w-4" />
+              )}
+              Cerrar sesión
             </Button>
           </div>
         )}
@@ -316,7 +327,7 @@ export default function ItinerantPanel({
                 {isAdmin
                   ? "Todos los itinerantes registrados."
                   : profile?.unit
-                    ? `Itinerantes registrados para ${profile.unit}.`
+                    ? `Itinerantes registrados en ${profile.unit}.`
                     : "Itinerantes disponibles según sus permisos."}
               </CardDescription>
             </div>

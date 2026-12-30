@@ -110,18 +110,23 @@ function AgendaApp() {
   const showItinerantTab = Boolean(user && (canRequestItinerant || isAdmin));
   const showAdminTab = !showItinerantTab || isAdmin;
 
-  // Consultant / THF leader roles land on the Itinerantes tab after signing in.
+  // After signing in, admins land on the Administración tab and
+  // leaders/consultants land on the appointment request form. Wait until the
+  // profile (or its error fallback) is resolved before choosing the default
+  // tab so admins are never sent to the request form while their role loads.
   // On sign-out always return to the public appointment booking flow.
-  const prevUserIdRef = useRef<string | null>(null);
+  const lastHandledUserIdRef = useRef<string | null>(null);
   useEffect(() => {
-    const prevUserId = prevUserIdRef.current;
-    prevUserIdRef.current = userId;
-    if (userId && userId !== prevUserId && !isAdmin && canRequestItinerant) {
-      setTab("itinerantes");
-    } else if (!userId && prevUserId) {
+    if (authLoading) return;
+    if (userId && !profile && !profileError) return;
+    if (userId && lastHandledUserIdRef.current !== userId) {
+      lastHandledUserIdRef.current = userId;
+      setTab(isAdmin ? "admin" : "solicitar");
+    } else if (!userId && lastHandledUserIdRef.current) {
+      lastHandledUserIdRef.current = null;
       setTab("solicitar");
     }
-  }, [userId, isAdmin, canRequestItinerant]);
+  }, [authLoading, userId, profile, profileError, isAdmin]);
 
   if (authLoading) {
     return (

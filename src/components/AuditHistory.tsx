@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import {
   Card,
   CardContent,
@@ -9,6 +10,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   AlertCircle,
+  ChevronLeft,
+  ChevronRight,
   History,
   Inbox,
   Loader2,
@@ -108,12 +111,24 @@ function actionBadgeClass(action: string): string {
   return "border-slate-200 bg-slate-50 text-slate-700";
 }
 
+const PAGE_SIZE = 10;
+
 export default function AuditHistory({
   logs,
   loading = false,
   error = null,
   onRefresh,
 }: Props) {
+  const [page, setPage] = useState(1);
+  const totalPages = Math.max(1, Math.ceil(logs.length / PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages);
+  const startIndex = (currentPage - 1) * PAGE_SIZE;
+  const visibleLogs = logs.slice(startIndex, startIndex + PAGE_SIZE);
+
+  useEffect(() => {
+    if (page > totalPages) setPage(totalPages);
+  }, [page, totalPages]);
+
   return (
     <Card className="rounded-2xl border-slate-200 bg-white shadow-sm">
       <CardHeader className="border-b border-slate-100">
@@ -125,7 +140,9 @@ export default function AuditHistory({
             </CardTitle>
             <CardDescription>
               Registro de solo lectura de las acciones realizadas en el sistema.
-              Últimos {logs.length} eventos disponibles.
+              {logs.length > 0
+                ? ` Mostrando ${startIndex + 1}-${startIndex + visibleLogs.length} de ${logs.length} eventos.`
+                : " Sin eventos disponibles."}
             </CardDescription>
           </div>
           {onRefresh && (
@@ -173,8 +190,9 @@ export default function AuditHistory({
             </p>
           </div>
         ) : (
-          <ul className="space-y-2">
-            {logs.map((log) => {
+          <div className="space-y-3">
+            <ul className="space-y-2">
+              {visibleLogs.map((log) => {
               const chips = formatDetails(log.details ?? {});
               return (
                 <li
@@ -233,8 +251,42 @@ export default function AuditHistory({
                   </div>
                 </li>
               );
-            })}
-          </ul>
+              })}
+            </ul>
+            {totalPages > 1 && (
+              <div className="flex flex-col gap-2 border-t border-slate-100 pt-3 sm:flex-row sm:items-center sm:justify-between">
+                <p className="text-xs text-slate-500">
+                  Página {currentPage} de {totalPages}
+                </p>
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="gap-1 border-emerald-300 text-emerald-800 hover:bg-emerald-50"
+                    disabled={currentPage <= 1}
+                    onClick={() => setPage((prev) => Math.max(1, prev - 1))}
+                  >
+                    <ChevronLeft className="h-4 w-4" />
+                    Anterior
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="gap-1 border-emerald-300 text-emerald-800 hover:bg-emerald-50"
+                    disabled={currentPage >= totalPages}
+                    onClick={() =>
+                      setPage((prev) => Math.min(totalPages, prev + 1))
+                    }
+                  >
+                    Siguiente
+                    <ChevronRight className="h-4 w-4" />
+                  </Button>
+                </div>
+              </div>
+            )}
+          </div>
         )}
       </CardContent>
     </Card>

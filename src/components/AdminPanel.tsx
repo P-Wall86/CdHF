@@ -1033,7 +1033,7 @@ export default function AdminPanel({
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-2 text-sm text-slate-500">
+        <div className="flex items-center gap-2 text-base text-slate-500">
           <span className="inline-flex h-2 w-2 rounded-full bg-emerald-500" />
           <span>
             Bienvenido{" "}
@@ -1266,7 +1266,7 @@ export default function AdminPanel({
                   <CalendarDays className="h-4 w-4 shrink-0" />
                   Citas CdHF
                   <span className="rounded-full bg-white/20 px-2 py-0.5 text-xs">
-                    {scopedCdhf.length}
+                    {filteredCdhf.length}
                   </span>
                 </TabsTrigger>
                 <TabsTrigger
@@ -1276,7 +1276,7 @@ export default function AdminPanel({
                   <CalendarClock className="h-4 w-4 shrink-0" />
                   Turnos Itinerantes
                   <span className="rounded-full bg-white/20 px-2 py-0.5 text-xs">
-                    {scopedItinerant.length}
+                    {filteredItinerant.length}
                   </span>
                 </TabsTrigger>
               </TabsList>
