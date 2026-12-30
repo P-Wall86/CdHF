@@ -138,7 +138,7 @@ export default function CreateUserDialog({
             Crear usuario
           </DialogTitle>
           <DialogDescription>
-            Cree una cuenta para administración, consultor o líder T&HF. La
+            Cree una cuenta de coordinador, consultor o líder T&HF. La
             cuenta podrá iniciar sesión con el usuario y la contraseña
             indicados.
           </DialogDescription>
@@ -224,8 +224,8 @@ export default function CreateUserDialog({
               </SelectContent>
             </Select>
             <p className="text-xs text-slate-500">
-              Consultores y líderes T&HF pueden solicitar turnos itinerantes;
-              solo administración puede aprobarlos y gestionar el sistema.
+              Consultores y líderes T&HF pueden solicitar itinerantes;
+              solo coordinación puede aprobarlos y gestionar el sistema.
             </p>
           </div>
 

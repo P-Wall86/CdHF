@@ -251,7 +251,7 @@ function AgendaApp() {
                     className="h-10 w-full min-w-0 justify-center gap-2 rounded-lg px-3 text-sm font-semibold data-[state=active]:bg-emerald-700 data-[state=active]:text-white sm:w-auto sm:px-5"
                   >
                     <ClipboardList className="h-4 w-4 shrink-0" />
-                    Administración
+                    Panel de Líderes
                     {isAdmin && pendingCount > 0 && (
                       <span className="ml-1 rounded-full bg-amber-400 px-2 py-0.5 text-xs font-bold text-emerald-950">
                         {pendingCount}

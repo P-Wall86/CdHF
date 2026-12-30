@@ -1187,7 +1187,7 @@ export default function AdminPanel({
                       : "Solicitudes canceladas"}
                 </CardTitle>
                 <CardDescription>
-                  Gestione las citas CdHF y los turnos itinerantes de{" "}
+                  Gestione las citas CdHF y los itinerantes de{" "}
                   {monthFilterLabel}.
                 </CardDescription>
               </div>
@@ -1274,7 +1274,7 @@ export default function AdminPanel({
                   className="h-10 w-full justify-start gap-2 rounded-lg px-3 text-xs font-semibold data-[state=active]:bg-emerald-700 data-[state=active]:text-white sm:w-auto sm:justify-center sm:px-4 sm:text-sm"
                 >
                   <CalendarClock className="h-4 w-4 shrink-0" />
-                  Turnos Itinerantes
+                  Itinerantes
                   <span className="rounded-full bg-white/20 px-2 py-0.5 text-xs">
                     {filteredItinerant.length}
                   </span>
@@ -1296,10 +1296,10 @@ export default function AdminPanel({
 
               <TabsContent value="itinerant" className="mt-0 space-y-4">
                 {loading ? (
-                  <LoadingBlock label="Cargando turnos itinerantes..." />
+                  <LoadingBlock label="Cargando itinerantes..." />
                 ) : filteredItinerant.length === 0 ? (
                   <EmptyBlock
-                    title={`No hay turnos itinerantes ${activeStatusWord}${emptyScopeSuffix}`}
+                    title={`No hay itinerantes ${activeStatusWord}${emptyScopeSuffix}`}
                     subtitle="Pruebe con otra tarjeta de estado o cambie el filtro de mes."
                   />
                 ) : (

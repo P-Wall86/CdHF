@@ -1,7 +1,7 @@
 import type { ProfileRole } from "@/types/database";
 
 export const profileRoleLabels: Record<ProfileRole, string> = {
-  admin: "Administración",
+  admin: "Coordinación",
   consultant: "Consultor",
   thf_leader: "Líder T&HF",
 };

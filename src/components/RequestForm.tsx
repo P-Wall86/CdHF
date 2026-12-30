@@ -832,15 +832,15 @@ function CdhfFields({
 
         <div className="space-y-2 border-t border-slate-200 pt-3">
           <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">
-            Horario
+            Horarios del CdHF
           </p>
           {!form.date ? (
             <p className="rounded-xl border border-dashed border-slate-300 bg-white px-3 py-2.5 text-xs text-slate-500">
-              Seleccione una fecha.
+              Seleccione horario.
             </p>
           ) : blockedDateSet.has(form.date) ? (
             <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs text-amber-900">
-              Esta fecha está bloqueada por administración. Seleccione otra
+              Esta fecha está bloqueada por coordinación. Seleccione otra
               fecha disponible.
             </p>
           ) : timeCards.length === 0 ? (
@@ -1565,7 +1565,7 @@ export default function RequestForm({
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <p className="text-xs text-slate-500">
                       La solicitud quedará <strong>pendiente</strong> hasta ser
-                      confirmada por un administrador.
+                      confirmada por un coordinador.
                     </p>
                     <Button
                       type="submit"

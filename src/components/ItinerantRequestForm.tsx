@@ -461,7 +461,7 @@ export default function ItinerantRequestForm({
             Solicitud de itinerante
           </CardTitle>
           <CardDescription>
-            Este tipo de turno está disponible para administración, consultores
+            Este tipo de turno está disponible para coordinación, consultores
             y líderes T&HF.
           </CardDescription>
         </CardHeader>
@@ -469,9 +469,9 @@ export default function ItinerantRequestForm({
           <p>
             Para solicitar un itinerante debe iniciar sesión con una
             cuenta autorizada. Diríjase a la pestaña{" "}
-            <strong className="text-emerald-800">«Administración»</strong> para
-            iniciar sesión. Si aún no tiene cuenta, solicíte a la
-            administración del Centro de Historia Familiar.
+            <strong className="text-emerald-800">«Panel de Líderes»</strong> para
+            iniciar sesión. Si aún no tiene cuenta, solicite a la
+            coordinación del Centro de Historia Familiar.
           </p>
         </CardContent>
       </Card>
@@ -536,7 +536,7 @@ export default function ItinerantRequestForm({
                     disabled={itinerantSubmitting}
                   >
                     <SelectTrigger id="itinerant-calling" className="bg-white">
-                      <SelectValue placeholder="Desplegar lista" />
+                      <SelectValue placeholder="Elija una opción" />
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="Líder T&HF">Líder T&HF</SelectItem>
@@ -747,7 +747,7 @@ export default function ItinerantRequestForm({
                     className="flex items-center gap-1.5 text-sm font-semibold text-emerald-900"
                   >
                     <Clock className="h-4 w-4 text-emerald-700" />
-                    Horarios del tinerante
+                    Horarios del Itinerante
                   </Label>
                   <span className="inline-flex items-center gap-1.5 rounded-full border border-teal-200 bg-teal-50 px-2.5 py-0.5 text-xs font-medium text-teal-800">
                     {selectedSeason === "winter" ? (
@@ -852,7 +852,7 @@ export default function ItinerantRequestForm({
               <p>Invierno: 16:00 - 18:00</p>
             </div>
             <p>
-              Solo los <strong>administradores, consultores y líderes asignados a Templo & Historia Familiar</strong> pueden solicitar itinerantes.
+              Solo los <strong>coordinadores, consultores y líderes asignados a Templo & Historia Familiar</strong> pueden solicitar itinerantes.
             </p>
             <p>
               Cada fecha admite un único turno activo. Las fechas solicitadas se marcan como{" "}
