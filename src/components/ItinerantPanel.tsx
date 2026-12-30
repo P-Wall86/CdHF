@@ -77,8 +77,8 @@ interface ReasonDialogTarget {
 
 const statusLabels: Record<AppointmentStatus, string> = {
   pending: "Pendiente de aprobación",
-  confirmed: "Confirmada",
-  cancelled: "Cancelada",
+  confirmed: "Confirmado",
+  cancelled: "Cancelado",
 };
 
 const statusStyles: Record<AppointmentStatus, string> = {
@@ -160,11 +160,11 @@ export default function ItinerantPanel({
         setActionError(result.error);
       } else {
         setActionSuccess(
-          `Turno itinerante del ${formatDateDMY(appointment.date)} confirmado correctamente.`
+          `Itinerante del ${formatDateDMY(appointment.date)} confirmado correctamente.`
         );
       }
     } catch {
-      setActionError("No se pudo aprobar el turno itinerante. Intente nuevamente.");
+      setActionError("No se pudo aprobar el itinerante. Intente nuevamente.");
     } finally {
       setActingId(null);
     }
@@ -194,8 +194,8 @@ export default function ItinerantPanel({
     if (!reason) {
       setReasonError(
         reasonTarget.mode === "reject"
-          ? "Debe indicar el motivo del rechazo."
-          : "Debe indicar el motivo de cancelación."
+          ? "Indique el motivo del rechazo."
+          : "Indique el motivo de cancelación."
       );
       return;
     }
@@ -234,7 +234,7 @@ export default function ItinerantPanel({
       setActionSuccess(
         mode === "reject"
           ? `Solicitud del ${formatDateDMY(appointment.date)} rechazada. La fecha quedó liberada.`
-          : `Turno itinerante del ${formatDateDMY(appointment.date)} cancelado. La fecha quedó liberada.`
+          : `Itinerante del ${formatDateDMY(appointment.date)} cancelado. La fecha quedó liberada.`
       );
       setReasonTarget(null);
       setReasonText("");
@@ -269,7 +269,7 @@ export default function ItinerantPanel({
             </Badge>
           </div>
           {profile?.unit && (
-            <p className="text-sm text-slate-600">Barrio / Rama: {profile.unit}</p>
+            <p className="text-sm text-slate-600">{profile.unit}</p>
           )}
           <p className="text-xs text-slate-500">
             {isAdmin
@@ -309,15 +309,15 @@ export default function ItinerantPanel({
               <CardTitle className="flex items-center gap-2 font-serif text-xl text-emerald-900">
                 <CalendarClock className="h-5 w-5 text-emerald-700" />
                 {isAdmin
-                  ? "Turnos itinerantes"
-                  : "Turnos itinerantes de la unidad"}
+                  ? "Itinerantes"
+                  : "Itinerantes de la unidad"}
               </CardTitle>
               <CardDescription>
                 {isAdmin
-                  ? "Todos los turnos itinerantes registrados (pendientes, confirmados y cancelados)."
+                  ? "Todos los itinerantes registrados."
                   : profile?.unit
-                    ? `Turnos itinerantes registrados para ${profile.unit} (pendientes, confirmados y cancelados).`
-                    : "Turnos itinerantes disponibles según sus permisos (pendientes, confirmados y cancelados)."}
+                    ? `Itinerantes registrados para ${profile.unit}.`
+                    : "Itinerantes disponibles según sus permisos."}
               </CardDescription>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -370,13 +370,13 @@ export default function ItinerantPanel({
           {loading && appointments.length === 0 ? (
             <div className="flex items-center justify-center gap-2 py-10 text-sm text-slate-500">
               <Loader2 className="h-4 w-4 animate-spin text-emerald-700" />
-              Cargando turnos itinerantes...
+              Cargando itinerantes...
             </div>
           ) : appointments.length === 0 ? (
             <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-slate-200 bg-slate-50/60 px-6 py-10 text-center">
               <Inbox className="h-8 w-8 text-slate-400" />
               <p className="font-medium text-slate-700">
-                Todavía no hay turnos itinerantes registrados
+                No hay itinerantes registrados
               </p>
               {canShowRequestForm && (
                 <Button
@@ -386,7 +386,7 @@ export default function ItinerantPanel({
                   onClick={handleNewRequest}
                 >
                   <Plus className="h-4 w-4" />
-                  Crear primera solicitud
+                  Crear solicitud
                 </Button>
               )}
             </div>
@@ -494,8 +494,8 @@ export default function ItinerantPanel({
             <DialogTitle className="flex items-center gap-2 font-serif text-rose-900">
               <XCircle className="h-5 w-5 text-rose-700" />
               {reasonTarget?.mode === "reject"
-                ? "Rechazar solicitud itinerante"
-                : "Cancelar turno itinerante"}
+                ? "Rechazar itinerante"
+                : "Cancelar itinerante"}
             </DialogTitle>
             <DialogDescription>
               {reasonTarget
@@ -515,8 +515,8 @@ export default function ItinerantPanel({
                 id="itinerant-reason-text"
                 placeholder={
                   reasonTarget?.mode === "reject"
-                    ? "Ej. La fecha ya fue coordinada con otra unidad"
-                    : "Ej. La unidad solicitante canceló la visita"
+                    ? "Ej. La fecha ya fue coordinada con otra unidad."
+                    : "Ej. La unidad solicitante canceló la visita."
                 }
                 value={reasonText}
                 onChange={(e) => setReasonText(e.target.value)}

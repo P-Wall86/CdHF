@@ -88,23 +88,23 @@ function getItinerantDateError(
   todayKey: string,
   selectableDates: string[]
 ): string | null {
-  if (!dateKey) return "Seleccione una fecha de las tarjetas del trimestre.";
+  if (!dateKey) return "Seleccione una fecha.";
   const local = parseLocalDate(dateKey);
   if (!local) {
-    return "La fecha seleccionada no es válida. Elija una tarjeta del trimestre.";
+    return "La fecha seleccionada no es válida.";
   }
   if (dateKey < todayKey) {
     return "La fecha seleccionada ya pasó. Elija una tarjeta con fecha futura.";
   }
   const weekday = local.getDay(); // 0 = domingo, 6 = sábado (hora local)
   if (weekday === 0 && !allowExceptionalSundays) {
-    return "Los domingos solo se permiten de forma excepcional. Active la opción «Habilitar domingo excepcional» para continuar.";
+    return "Los domingos son excepciones. Active la opción «Habilitar domingo excepcional» para continuar.";
   }
   if (weekday !== 6 && weekday !== 0) {
-    return "Los turnos itinerantes se realizan los sábados (y domingos únicamente de forma excepcional). No se aplican los días entre semana del CdHF.";
+    return "Los itinerantes se realizan los sábados (y domingos, excepcionalmente).";
   }
   if (!selectableDates.includes(dateKey)) {
-    return "La fecha elegida no está entre las tarjetas disponibles del trimestre mostrado. Seleccione una de las tarjetas visibles.";
+    return "Seleccione una de las fechas visibles.";
   }
   return null;
 }
@@ -124,14 +124,14 @@ function validateItinerantForm(
   );
   if (dateError) errors.date = dateError;
   if (!form.time) {
-    errors.time = "Seleccione uno de los horarios de temporada disponibles.";
+    errors.time = "Seleccione uno de los horarios disponibles.";
   } else if (!isItinerantTimeValidForDate(form.date, form.time)) {
     errors.time =
-      "El horario seleccionado no corresponde a la temporada de la fecha elegida. Seleccione un horario válido.";
+      "Seleccione un horario válido.";
   }
-  if (!form.full_name.trim()) errors.full_name = "Ingrese el nombre.";
-  if (!form.calling.trim()) errors.calling = "Seleccione el llamamiento.";
-  if (!form.unit.trim()) errors.unit = "Ingrese barrio o rama.";
+  if (!form.full_name.trim()) errors.full_name = "Ingrese su nombre.";
+  if (!form.calling.trim()) errors.calling = "Seleccione su llamamiento.";
+  if (!form.unit.trim()) errors.unit = "Ingrese su barrio/rama.";
   if (!form.phone.trim()) errors.phone = "Ingrese un teléfono de contacto.";
   return errors;
 }
@@ -317,7 +317,7 @@ export default function ItinerantRequestForm({
     if (value && takenItinerantDates.includes(value)) {
       setItinerantErrors((prev) => ({
         ...prev,
-        date: `La fecha ${formatDateDMY(value)} ya tiene un turno itinerante asignado. Seleccione otra fecha.`,
+        date: `La fecha ${formatDateDMY(value)} ya tiene un itinerante asignado. Seleccione otra fecha.`,
       }));
     }
   };
@@ -344,7 +344,7 @@ export default function ItinerantRequestForm({
       selectableCardDates
     );
     if (!errors.date && takenItinerantDates.includes(itinerantForm.date)) {
-      errors.date = `La fecha ${formatDateDMY(itinerantForm.date)} no está disponible porque ya tiene un turno itinerante activo.`;
+      errors.date = `La fecha ${formatDateDMY(itinerantForm.date)} no está disponible porque ya tiene un itinerante activo.`;
     }
     setItinerantErrors(errors);
     if (Object.keys(errors).length > 0) return;
@@ -360,7 +360,7 @@ export default function ItinerantRequestForm({
       if (!liveCheck.dates || liveCheck.error) {
         setItinerantError(
           liveCheck.error ??
-            "No se pudo verificar la disponibilidad en vivo. Intente nuevamente antes de enviar la solicitud."
+            "No se pudo verificar la disponibilidad. Intente nuevamente antes de enviar la solicitud."
         );
         return;
       }
@@ -368,10 +368,10 @@ export default function ItinerantRequestForm({
       if (effectiveTaken.includes(itinerantForm.date)) {
         setItinerantErrors({
           ...errors,
-          date: `La fecha ${formatDateDMY(itinerantForm.date)} ya está reservada. Elija otro día.`,
+          date: `La fecha ${formatDateDMY(itinerantForm.date)} ya está reservada. Seleccione otro día.`,
         });
         setItinerantError(
-          `Ya existe un turno itinerante activo para la fecha ${formatDateDMY(itinerantForm.date)}. Por favor seleccione otra fecha disponible.`
+          `Ya existe un itinerante activo para la fecha ${formatDateDMY(itinerantForm.date)}. Por favor seleccione otra fecha.`
         );
         return;
       }
@@ -387,7 +387,7 @@ export default function ItinerantRequestForm({
 
       if (result.error || !result.data) {
         setItinerantError(
-          result.error ?? "No se pudo solicitar el turno itinerante."
+          result.error ?? "No se pudo solicitar el itinerante."
         );
         void refreshTakenItinerantDates();
       } else {
@@ -420,7 +420,7 @@ export default function ItinerantRequestForm({
         aria-pressed={isSelected}
         title={
           isTaken
-            ? "Fecha no disponible: ya tiene un turno itinerante"
+            ? "Fecha no disponible: ya tiene un itinerante"
             : `Seleccionar ${formatDateDMY(dateKey)}`
         }
         onClick={() => handleItinerantDateChange(dateKey)}
@@ -458,7 +458,7 @@ export default function ItinerantRequestForm({
         <CardHeader>
           <CardTitle className="flex items-center gap-2 font-serif text-xl text-emerald-900">
             <CalendarClock className="h-5 w-5 text-emerald-700" />
-            Solicitud de turno itinerante
+            Solicitud de itinerante
           </CardTitle>
           <CardDescription>
             Este tipo de turno está disponible para administración, consultores
@@ -467,10 +467,10 @@ export default function ItinerantRequestForm({
         </CardHeader>
         <CardContent className="space-y-3 text-sm text-slate-600">
           <p>
-            Para solicitar un turno itinerante debe iniciar sesión con una
+            Para solicitar un itinerante debe iniciar sesión con una
             cuenta autorizada. Diríjase a la pestaña{" "}
             <strong className="text-emerald-800">«Administración»</strong> para
-            iniciar sesión. Si aún no tiene cuenta, solicítela a la
+            iniciar sesión. Si aún no tiene cuenta, solicíte a la
             administración del Centro de Historia Familiar.
           </p>
         </CardContent>
@@ -484,7 +484,7 @@ export default function ItinerantRequestForm({
         <CardContent className="flex items-start gap-3 p-6 text-sm text-amber-900">
           <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" />
           <span>
-            La solicitud de turnos itinerantes no está disponible en este
+            La solicitud de itinerantes no está disponible en este
             momento.
           </span>
         </CardContent>
@@ -499,11 +499,11 @@ export default function ItinerantRequestForm({
           <CardHeader className="border-b border-slate-100">
             <CardTitle className="flex items-center gap-2 font-serif text-xl text-emerald-900">
               <CalendarClock className="h-5 w-5 text-emerald-700" />
-              Nueva solicitud de turno itinerante
+              Solicitud de itinerante
             </CardTitle>
             <CardDescription>
-              Seleccione un sábado disponible del trimestre (o un domingo
-              excepcional habilitado) y el horario según la temporada.
+              Seleccione un sábado disponible (o un domingo
+              excepcional habilitado) y el horario.
             </CardDescription>
           </CardHeader>
           <CardContent className="pt-6">
@@ -536,7 +536,7 @@ export default function ItinerantRequestForm({
                     disabled={itinerantSubmitting}
                   >
                     <SelectTrigger id="itinerant-calling" className="bg-white">
-                      <SelectValue placeholder="Seleccione el llamamiento" />
+                      <SelectValue placeholder="Desplegar lista" />
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="Líder T&HF">Líder T&HF</SelectItem>
@@ -556,7 +556,7 @@ export default function ItinerantRequestForm({
                   <Label htmlFor="itinerant-unit">Barrio / Rama</Label>
                   <Input
                     id="itinerant-unit"
-                    placeholder="Ej. Barrio Posadas Centro"
+                    placeholder="Ej. Barrio Costanera"
                     value={itinerantForm.unit}
                     onChange={(e) => setItinerantField("unit", e.target.value)}
                     disabled={itinerantSubmitting}
@@ -572,7 +572,7 @@ export default function ItinerantRequestForm({
                   <Input
                     id="itinerant-phone"
                     type="tel"
-                    placeholder="Ej. 376 400-0000"
+                    placeholder="Ej. 376 412-3456"
                     value={itinerantForm.phone}
                     onChange={(e) => setItinerantField("phone", e.target.value)}
                     disabled={itinerantSubmitting}
@@ -590,10 +590,10 @@ export default function ItinerantRequestForm({
                   <div className="space-y-0.5">
                     <Label className="flex items-center gap-1.5 text-sm font-semibold text-emerald-900">
                       <CalendarDays className="h-4 w-4 text-emerald-700" />
-                      Disponibilidad por trimestre
+                      Fechas disponibles
                     </Label>
                     <p className="text-xs text-slate-600">
-                      Trimestre mostrado:{" "}
+                      Trimestre:{" "}
                       <strong className="font-semibold text-emerald-800">
                         {quarterDays.label}
                       </strong>{" "}
@@ -630,7 +630,7 @@ export default function ItinerantRequestForm({
                     }`}
                   >
                     <span className="text-xs font-semibold uppercase tracking-wide opacity-90">
-                      Próximo trimestre
+                      Trimestre vigente
                     </span>
                     <span className="text-sm font-semibold">
                       {firstQuarter.label}
@@ -648,7 +648,7 @@ export default function ItinerantRequestForm({
                     }`}
                   >
                     <span className="text-xs font-semibold uppercase tracking-wide opacity-90">
-                      Ver siguiente trimestre
+                      Próximo Trimestre
                     </span>
                     <span className="text-sm font-semibold">
                       {nextQuarter.label}
@@ -674,10 +674,6 @@ export default function ItinerantRequestForm({
                     >
                       Habilitar domingo excepcional (opcional)
                     </Label>
-                    <p className="text-xs text-amber-900/80">
-                      Por defecto solo se ofrecen sábados. Active esta opción
-                      únicamente para solicitar un domingo de forma excepcional.
-                    </p>
                   </div>
                 </div>
 
@@ -701,15 +697,15 @@ export default function ItinerantRequestForm({
                 )}
 
                 <div className="space-y-2.5">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">
-                    Sábados · {quarterDays.label}
+                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-800">
+                    Sábados
                   </p>
                   {quarterDays.saturdays.length === 0 ? (
                     <div className="flex flex-col gap-3 rounded-xl border border-dashed border-slate-300 bg-white px-4 py-4 text-sm text-slate-600 sm:flex-row sm:items-center sm:justify-between">
                       <span>
                         {quarterOffset === 0
-                          ? `No quedan sábados disponibles en ${firstQuarter.label}. Puede consultar el siguiente trimestre.`
-                          : `No se encontraron sábados en ${displayedQuarter.label}.`}
+                          ? `No quedan sábados disponibles. Consulte el próximo trimestre.`
+                          : `No se encontraron sábados disponibles.`}
                       </span>
                       {quarterOffset === 0 && (
                         <Button
@@ -733,11 +729,11 @@ export default function ItinerantRequestForm({
                 {allowExceptionalSundays && (
                   <div className="space-y-2.5 rounded-xl border border-amber-200 bg-amber-50/40 p-3">
                     <p className="text-xs font-semibold uppercase tracking-wide text-amber-800">
-                      Domingos (excepcionalmente) · {quarterDays.label}
+                      Domingos
                     </p>
                     {quarterDays.sundays.length === 0 ? (
                       <p className="text-xs text-slate-600">
-                        No quedan domingos disponibles en este trimestre.
+                        No quedan domingos disponibles.
                       </p>
                     ) : (
                       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
@@ -763,7 +759,7 @@ export default function ItinerantRequestForm({
                     className="flex items-center gap-1.5 text-sm font-semibold text-emerald-900"
                   >
                     <Clock className="h-4 w-4 text-emerald-700" />
-                    Horario itinerante
+                    Horarios del tinerante
                   </Label>
                   <span className="inline-flex items-center gap-1.5 rounded-full border border-teal-200 bg-teal-50 px-2.5 py-0.5 text-xs font-medium text-teal-800">
                     {selectedSeason === "winter" ? (
@@ -783,7 +779,7 @@ export default function ItinerantRequestForm({
                   disabled={itinerantSubmitting}
                 >
                   <SelectTrigger id="itinerant-time" className="bg-white">
-                    <SelectValue placeholder="Seleccione el horario según la temporada" />
+                    <SelectValue placeholder="Seleccione horario" />
                   </SelectTrigger>
                   <SelectContent>
                     {seasonalSlots.map((slot) => (
@@ -806,7 +802,7 @@ export default function ItinerantRequestForm({
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <p className="text-xs text-slate-500">
                   La solicitud quedará <strong>pendiente</strong> hasta ser
-                  confirmada por la administración.
+                  confirmada.
                 </p>
                 <Button
                   type="submit"
@@ -842,7 +838,7 @@ export default function ItinerantRequestForm({
           >
             <span className="flex items-center gap-2 font-serif text-lg font-semibold text-slate-800">
               <CalendarClock className="h-5 w-5 text-emerald-700" />
-              Sobre los turnos itinerantes
+              Sobre el Itinerante
             </span>
             <ChevronDown
               className={`h-5 w-5 shrink-0 text-slate-500 transition-transform lg:hidden ${
@@ -857,34 +853,22 @@ export default function ItinerantRequestForm({
             } lg:block`}
           >
             <p>
-              Los turnos itinerantes se realizan los <strong>sábados</strong> y,
-              únicamente de forma excepcional, los <strong>domingos</strong>{" "}
-              cuando active la opción correspondiente.
-            </p>
-            <p>
-              Las fechas se agrupan por trimestre calendario (
-              <span className="text-xs">enero-febrero-marzo</span>,{" "}
-              <span className="text-xs">abril-mayo-junio</span>,{" "}
-              <span className="text-xs">julio-agosto-septiembre</span>,{" "}
-              <span className="text-xs">octubre-noviembre-diciembre</span>) y
-              pasan automáticamente al trimestre vigente. Puede adelantarse al
-              siguiente trimestre con el selector.
+              Los itinerantes del CdHF se realizan los <strong>sábados</strong> y,
+              sólo de forma excepcional, los <strong>domingos</strong>{" "}.
+              Las fechas están agrupadas por trimestre. Puede ver el
+              próximo trimestre en la pestaña correspondiente.
             </p>
             <div className="space-y-1.5 rounded-xl border border-teal-100 bg-teal-50/60 p-3 text-xs text-teal-900">
               <p className="font-semibold">Horarios según temporada:</p>
-              <p>Verano (21/12–20/03): 17:00 - 19:00 (turno a las 17:00)</p>
-              <p>Otoño (21/03–20/06): 17:00 - 19:00 (turno a las 17:00)</p>
-              <p>Invierno (21/06–21/09): 16:00 - 18:00 (turno a las 16:00)</p>
-              <p>Primavera (22/09–20/12): 17:00 - 19:00 (turno a las 17:00)</p>
+              <p>Verano, otoño y primavera: 17:00 - 19:00</p>
+              <p>Invierno: 16:00 - 18:00</p>
             </div>
             <p>
-              Administración, consultores y líderes T&HF pueden solicitar este
-              tipo de turno. La administración es la encargada de confirmarlos.
+              Solo los <strong>administradores, consultores y líderes asignados a Templo & Historia Familiar</strong> pueden solicitar itinerantes.
             </p>
             <p>
-              Cada fecha admite un único turno activo. Las fechas marcadas como{" "}
-              <strong className="text-rose-600">«No disponible»</strong> ya
-              tienen un turno asignado.
+              Cada fecha admite un único turno activo. Las fechas solicitadas se marcan como{" "}
+              <strong className="text-rose-600">«No disponible»</strong>.
             </p>
           </div>
         </Card>
