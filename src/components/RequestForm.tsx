@@ -116,8 +116,8 @@ const ldsAccountLabels: Record<LdsAccountStatus, string> = {
 };
 
 const bookingTypeLabels: Record<BookingType, string> = {
-  individual: "Cita individual",
-  group: "Cita en grupo",
+  individual: "Turno individual",
+  group: "Turno en grupo",
 };
 
 const bookingTypeMessageLabels: Record<BookingType, string> = {
@@ -344,9 +344,9 @@ function buildWhatsAppReceiptMessage(appointment: CdhfAppointment): string {
   const bookingType = getAppointmentBookingType(appointment);
   const organization = getAppointmentOrganization(appointment);
   const lines = [
-    "Comprobante de solicitud de cita CdHF",
+    "Solicitud de turno CdHF",
     `Nombre: ${appointment.full_name}`,
-    `Tipo de cita: ${bookingTypeMessageLabels[bookingType]}`,
+    `Tipo de turno: ${bookingTypeMessageLabels[bookingType]}`,
   ];
   if (bookingType === "group" && organization) {
     lines.push(`Organización: ${organization}`);
@@ -358,7 +358,7 @@ function buildWhatsAppReceiptMessage(appointment: CdhfAppointment): string {
     `Personas: ${getAppointmentPeopleCount(appointment)}`,
     `Estado: ${statusLabels[appointment.status] ?? appointment.status}`,
     `Consulta por teléfono: ${appointment.phone}`,
-    "Centro FamilySearch · Estaca Posadas"
+    "Centro de Historia Familiar · Estaca Posadas"
   );
   return lines.join("\n");
 }
@@ -401,10 +401,10 @@ function validateCdhfForm(form: CdhfForm): FormErrors {
   }
 
   if (!form.date) {
-    errors.date = "Seleccione un día miércoles, jueves o viernes.";
+    errors.date = "Seleccione un día.";
   } else if (getCdhfSlotsForDate(form.date).length === 0) {
     errors.date =
-      "Los turnos CdHF son solo miércoles, jueves y viernes (jueves/viernes de verano desde el 7 de enero). Seleccione una tarjeta válida.";
+      "Los turnos CdHF son solo miércoles, jueves y viernes.";
   }
 
   if (!form.time) {
@@ -415,9 +415,23 @@ function validateCdhfForm(form: CdhfForm): FormErrors {
     )
   ) {
     errors.time =
-      "El horario seleccionado no corresponde a la temporada de la fecha elegida.";
+      "El horario seleccionado no corresponde.";
   }
   return errors;
+}
+
+/**
+ * First selectable CdHF date key. During December, remaining December dates
+ * are not offered so availability starts on January 1 of the following year.
+ * In every other month it starts today, so past dates roll off automatically.
+ */
+function getCdhfBookingStartKey(reference: Date = new Date()): string {
+  if (reference.getMonth() === 11) {
+    return toLocalDateKey(
+      new Date(reference.getFullYear() + 1, 0, 1, 0, 0, 0, 0)
+    );
+  }
+  return toLocalDateKey(reference);
 }
 
 function groupDatesByMonthLabel(dates: string[]): Array<{
@@ -462,7 +476,7 @@ function CdhfFields({
   availabilityLoading?: boolean;
   onRetryAvailability?: () => void;
 }) {
-  const todayKey = useMemo(() => toLocalDateKey(new Date()), []);
+  const bookingStartKey = useMemo(() => getCdhfBookingStartKey(new Date()), []);
   const occupiedKeys = useMemo(
     () => getBookedCdhfSlotKeys(knownAppointments, excludeAppointmentId),
     [knownAppointments, excludeAppointmentId]
@@ -478,17 +492,17 @@ function CdhfFields({
   );
 
   const dateKeys = useMemo(() => {
-    const upcoming = getUpcomingCdhfDates(12, todayKey);
+    const upcoming = getUpcomingCdhfDates(12, bookingStartKey);
     if (
       form.date &&
-      form.date >= todayKey &&
+      form.date >= bookingStartKey &&
       getCdhfSlotsForDate(form.date).length > 0 &&
       !upcoming.includes(form.date)
     ) {
       return [...upcoming, form.date].sort((a, b) => a.localeCompare(b));
     }
     return upcoming;
-  }, [form.date, todayKey]);
+  }, [form.date, bookingStartKey]);
   const dateGroups = useMemo(
     () => groupDatesByMonthLabel(dateKeys),
     [dateKeys]
@@ -532,17 +546,17 @@ function CdhfFields({
       <div className="space-y-2.5 rounded-2xl border border-slate-200 bg-slate-50/60 p-4">
         <Label className="flex items-center gap-1.5 text-sm font-semibold text-emerald-900">
           <Users className="h-4 w-4 text-emerald-700" />
-          Tipo de cita
+          Tipo de turno
         </Label>
         <div
           className="grid gap-2 sm:grid-cols-2"
           role="radiogroup"
-          aria-label="Tipo de cita"
+          aria-label="Tipo de turno"
         >
           {(
             [
-              { value: "individual", label: "Cita individual" },
-              { value: "group", label: "Cita en grupo" },
+              { value: "individual", label: "Turno individual" },
+              { value: "group", label: "Turno en grupo" },
             ] as const
           ).map((option) => {
             const checked = form.bookingType === option.value;
@@ -619,7 +633,6 @@ function CdhfFields({
         ) : (
           <p className="text-xs text-slate-500">
             Cantidad de personas: <strong className="text-slate-700">1</strong>{" "}
-            (cita individual)
           </p>
         )}
       </div>
@@ -639,7 +652,7 @@ function CdhfFields({
           )}
         </div>
         <div className="space-y-2">
-          <Label htmlFor={`${idPrefix}-phone`}>Teléfono</Label>
+          <Label htmlFor={`${idPrefix}-phone`}>Teléfono de registro</Label>
           <Input
             id={`${idPrefix}-phone`}
             type="tel"
@@ -710,12 +723,8 @@ function CdhfFields({
         <div className="space-y-1">
           <Label className="flex items-center gap-1.5 text-sm font-semibold text-emerald-900">
             <Clock className="h-4 w-4 text-emerald-700" />
-            Día y horario CdHF
+            Turnos disponibles CdHF
           </Label>
-          <p className="text-xs text-slate-500">
-            Miércoles 10:00 - 11:30 · Jueves y viernes 17:00 - 20:00 (estándar,
-            reapertura 7 de enero) y 16:00 - 19:00 en invierno (21/06–21/09).
-          </p>
         </div>
 
         {availabilityError && (
@@ -823,11 +832,11 @@ function CdhfFields({
 
         <div className="space-y-2 border-t border-slate-200 pt-3">
           <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">
-            Horario disponible
+            Horario
           </p>
           {!form.date ? (
             <p className="rounded-xl border border-dashed border-slate-300 bg-white px-3 py-2.5 text-xs text-slate-500">
-              Seleccione primero una tarjeta de miércoles, jueves o viernes.
+              Seleccione una fecha.
             </p>
           ) : blockedDateSet.has(form.date) ? (
             <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs text-amber-900">
@@ -837,8 +846,7 @@ function CdhfFields({
           ) : timeCards.length === 0 ? (
             <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs text-amber-900">
               La fecha actual del registro ({formatDateDMY(form.date)}) no está
-              entre los días habilitados. Seleccione una tarjeta de miércoles,
-              jueves o viernes para continuar.
+              entre los días habilitados. Seleccione una fecha.
             </p>
           ) : (
             <div className="grid gap-2 sm:grid-cols-3">
@@ -926,14 +934,14 @@ export default function RequestForm({
   onFetchOccupiedSlots,
 }: Props) {
   const [activeTab, setActiveTab] = useState("cdhf");
-  const todayKey = useMemo(() => toLocalDateKey(new Date()), []);
   const availabilityRange = useMemo(() => {
-    const upcoming = getUpcomingCdhfDates(12, todayKey);
+    const startKey = getCdhfBookingStartKey(new Date());
+    const upcoming = getUpcomingCdhfDates(12, startKey);
     return {
-      from: todayKey,
-      to: upcoming[upcoming.length - 1] ?? todayKey,
+      from: startKey,
+      to: upcoming[upcoming.length - 1] ?? startKey,
     };
-  }, [todayKey]);
+  }, []);
   const [fetchedOccupiedSlots, setFetchedOccupiedSlots] = useState<
     CdhfOccupiedSlot[]
   >([]);
@@ -1065,7 +1073,7 @@ export default function RequestForm({
     } else {
       const occupied = getBookedCdhfSlotKeys(knownAppointments, excludeId);
       if (occupied.has(cdhfSlotKey(form.date, form.time))) {
-        extra.time = "Ese horario ya está reservado (Ocupado). Elija otro horario.";
+        extra.time = "Este horario está reservado (Ocupado). Elija otro horario.";
       }
     }
     return extra;
@@ -1300,7 +1308,7 @@ export default function RequestForm({
       );
 
       if (result.error || !result.data) {
-        setUpdateError(result.error ?? "No se pudo actualizar la cita.");
+        setUpdateError(result.error ?? "No se pudo actualizar el turno.");
       } else {
         const phoneChanged =
           result.data.phone.trim() !== appointment.phone.trim();
@@ -1310,8 +1318,8 @@ export default function RequestForm({
         setManageErrors({});
         setUpdateSuccess(
           phoneChanged
-            ? "Cita actualizada correctamente. Use el nuevo teléfono para futuras consultas."
-            : "Cita actualizada correctamente."
+            ? "Turno actualizado correctamente. Use el nuevo teléfono para futuras consultas."
+            : "Turno actualizada correctamente."
         );
       }
     } catch {
@@ -1346,13 +1354,13 @@ export default function RequestForm({
       );
 
       if (result.error || !result.data) {
-        setCancelError(result.error ?? "No se pudo cancelar la cita.");
+        setCancelError(result.error ?? "No se pudo cancelar el turno.");
       } else {
         upsertLocalBooked(result.data);
         applyManagedUpdate(result.data);
         setCancellingId(null);
         setCancelReason("");
-        setUpdateSuccess("La cita fue cancelada correctamente.");
+        setUpdateSuccess("El turno fue cancelado correctamente.");
       }
     } catch {
       setCancelError("Ocurrió un error inesperado. Intente nuevamente.");
@@ -1380,14 +1388,14 @@ export default function RequestForm({
           className="h-10 gap-2 rounded-lg px-3 text-sm font-semibold data-[state=active]:bg-emerald-700 data-[state=active]:text-white sm:px-4"
         >
           <CalendarPlus className="h-4 w-4 shrink-0" />
-          <span className="truncate">Solicitar cita</span>
+          <span className="truncate">Solicitar turno</span>
         </TabsTrigger>
         <TabsTrigger
           value="manage"
           className="h-10 gap-2 rounded-lg px-3 text-sm font-semibold data-[state=active]:bg-emerald-700 data-[state=active]:text-white sm:px-4"
         >
           <Phone className="h-4 w-4 shrink-0" />
-          <span className="truncate">Consultar por teléfono</span>
+          <span className="truncate">Consultar turno</span>
         </TabsTrigger>
       </TabsList>
 
@@ -1401,7 +1409,7 @@ export default function RequestForm({
                     ¡Solicitud registrada!
                   </CardTitle>
                   <CardDescription className="text-emerald-800/80">
-                    Su cita de CdHF quedó pendiente de confirmación.
+                    Su turno del CdHF quedó pendiente de confirmación.
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-4">
@@ -1466,9 +1474,9 @@ export default function RequestForm({
                     </p>
                   </div>
                   <p className="text-sm text-emerald-900/80">
-                    Su cita quedó registrada como <strong>pendiente</strong> de
-                    confirmación. Para consultar, modificar o cancelar su cita,
-                    ingrese su número de teléfono en «Consultar por teléfono».
+                    Su turno quedó registrado como <strong>pendiente</strong> de
+                    confirmación. Para consultar, modificar o cancelar su turno,
+                    ingrese su número de teléfono en «Consultar turno».
                   </p>
                   <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
                     {showDirectWhatsAppPrimary && createdWhatsAppDirectUrl && (
@@ -1482,7 +1490,7 @@ export default function RequestForm({
                         })}
                       >
                         <MessageCircle className="h-4 w-4" />
-                        Enviar a mi WhatsApp
+                        Enviar por WhatsApp
                       </a>
                     )}
                     {createdWhatsAppGenericUrl && (
@@ -1516,7 +1524,7 @@ export default function RequestForm({
                       }}
                     >
                       <Phone className="h-4 w-4" />
-                      Consultar mis citas
+                      Consultar citas
                     </Button>
                   </div>
                 </CardContent>
@@ -1527,11 +1535,10 @@ export default function RequestForm({
               <CardHeader className="border-b border-slate-100">
                 <CardTitle className="flex items-center gap-2 font-serif text-xl text-emerald-900">
                   <CalendarPlus className="h-5 w-5 text-emerald-700" />
-                  Solicitar una cita
+                  Solicitar turno
                 </CardTitle>
                 <CardDescription>
-                  Reserve su turno en el Centro (presencial) u online por
-                  videollamada.
+                  Reserve su turno presencial o por videollamada.
                 </CardDescription>
               </CardHeader>
               <CardContent className="pt-6">
@@ -1558,7 +1565,7 @@ export default function RequestForm({
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <p className="text-xs text-slate-500">
                       La solicitud quedará <strong>pendiente</strong> hasta ser
-                      confirmada por el administrador.
+                      confirmada por un administrador.
                     </p>
                     <Button
                       type="submit"
@@ -1590,23 +1597,22 @@ export default function RequestForm({
               <CardHeader className="border-b border-slate-100">
                 <CardTitle className="flex items-center gap-2 font-serif text-xl text-emerald-900">
                   <Phone className="h-5 w-5 text-emerald-700" />
-                  Gestionar mis citas CdHF
+                  Mis turnos
                 </CardTitle>
                 <CardDescription>
-                  Ingrese el número de teléfono con el que registró su cita
-                  para consultar, modificar o cancelar sus citas.
+                  Consulte, reprograme o cancele sus turnos con el número de teléfono de registro.
                 </CardDescription>
               </CardHeader>
               <CardContent className="pt-6">
                 <form onSubmit={handleLookup} className="space-y-4">
                   <div className="space-y-2">
-                    <Label htmlFor="manage-phone">Teléfono registrado</Label>
+                    <Label htmlFor="manage-phone">Teléfono de registro</Label>
                     <div className="flex flex-col gap-2 sm:flex-row">
                       <Input
                         id="manage-phone"
                         type="tel"
                         autoComplete="tel"
-                        placeholder="Ej. 376 400-0000"
+                        placeholder="Ej. 376 412-3456"
                         value={lookupPhone}
                         onChange={(e) => setLookupPhone(e.target.value)}
                         disabled={lookupLoading}
@@ -1624,7 +1630,7 @@ export default function RequestForm({
                         ) : (
                           <>
                             <Search className="h-4 w-4" />
-                            Buscar citas
+                            Buscar turnos
                           </>
                         )}
                       </Button>
@@ -1638,14 +1644,14 @@ export default function RequestForm({
             {lookupLoading ? (
               <div className="flex items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white py-12 text-sm text-slate-500 shadow-sm">
                 <Loader2 className="h-5 w-5 animate-spin text-emerald-700" />
-                Buscando citas con ese teléfono...
+                Buscando citas...
               </div>
             ) : lookupAttempted && !lookupError && managedAppointments.length === 0 ? (
               <Card className="rounded-2xl border-slate-200 bg-white shadow-sm">
                 <CardContent className="flex flex-col items-center gap-2 p-8 text-center text-sm text-slate-600">
                   <Search className="h-8 w-8 text-slate-400" />
                   <p className="font-medium">
-                    No se encontraron citas CdHF para ese teléfono.
+                    No se encontraron turnos para ese teléfono.
                   </p>
                   <p className="text-xs text-slate-400">
                     Verifique el número ingresado e intente nuevamente.
@@ -1656,7 +1662,7 @@ export default function RequestForm({
               <div className="space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h2 className="font-serif text-xl font-bold text-emerald-900">
-                    Citas encontradas
+                    Turnos encontrados
                   </h2>
                   <Badge
                     variant="outline"
@@ -1757,7 +1763,7 @@ export default function RequestForm({
 
                         {isCancelled && (
                           <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">
-                            <p className="font-semibold">Cita cancelada</p>
+                            <p className="font-semibold">Turno cancelado</p>
                             <p className="mt-1">
                               Motivo:{" "}
                               {appointment.cancellation_reason ??
@@ -1784,7 +1790,7 @@ export default function RequestForm({
                               onClick={() => startCancelling(appointment)}
                             >
                               <XCircle className="h-4 w-4" />
-                              Cancelar cita
+                              Cancelar turno
                             </Button>
                           </div>
                         )}
@@ -1795,11 +1801,10 @@ export default function RequestForm({
                               <div>
                                 <h3 className="flex items-center gap-2 font-serif text-lg font-bold text-emerald-900">
                                   <Edit3 className="h-5 w-5 text-emerald-700" />
-                                  Modificar cita
+                                  Modificar turno
                                 </h3>
                                 <p className="mt-1 text-sm text-slate-500">
-                                  Actualice los datos de su cita y guarde los
-                                  cambios.
+                                  Actualice los datos de su turno y guarde los cambios.
                                 </p>
                               </div>
                               <CdhfFields
@@ -1857,22 +1862,21 @@ export default function RequestForm({
                               <div>
                                 <h3 className="flex items-center gap-2 font-serif text-lg font-bold text-rose-900">
                                   <XCircle className="h-5 w-5 text-rose-700" />
-                                  Cancelar cita
+                                  Cancelar turno
                                 </h3>
                                 <p className="mt-1 text-sm text-rose-800/80">
-                                  Indique el motivo de cancelación para
-                                  confirmar.
+                                  Indique el motivo de cancelación
                                 </p>
                               </div>
                               <div className="space-y-2">
                                 <Label
                                   htmlFor={`cancel-reason-${appointment.id}`}
                                 >
-                                  Motivo de cancelación
+                                  Motivo
                                 </Label>
                                 <Textarea
                                   id={`cancel-reason-${appointment.id}`}
-                                  placeholder="Ej. No podré asistir ese día"
+                                  placeholder="Ej. No podré asistir."
                                   value={cancelReason}
                                   onChange={(e) =>
                                     setCancelReason(e.target.value)

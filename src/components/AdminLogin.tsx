@@ -66,10 +66,13 @@ export default function AdminLogin({ onSignIn }: Props) {
             <Lock className="h-7 w-7 text-emerald-700" />
           </div>
           <CardTitle className="font-serif text-xl text-emerald-900">
-            Acceso del sistema
+            Centro de Historia Familiar
+          </CardTitle>
+          <CardTitle className="font-serif text-xl text-emerald-900">
+            Estaca Posadas
           </CardTitle>
           <CardDescription>
-            Ingrese con su usuario y contraseña para continuar.
+            Ingrese usuario y contraseña para continuar.
           </CardDescription>
         </CardHeader>
         <CardContent className="pt-6">

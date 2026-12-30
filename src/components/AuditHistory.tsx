@@ -36,11 +36,10 @@ const actionLabels: Record<string, string> = {
   "cdhf_appointments.approved": "Cita CdHF confirmada",
   "cdhf_appointments.cancelled": "Cita CdHF cancelada",
   "cdhf_appointments.status_changed": "Estado de cita CdHF actualizado",
-  "itinerant_appointments.created": "Turno itinerante solicitado",
-  "itinerant_appointments.approved": "Turno itinerante aprobado",
-  "itinerant_appointments.cancelled": "Turno itinerante cancelado",
-  "itinerant_appointments.status_changed":
-    "Estado de turno itinerante actualizado",
+  "itinerant_appointments.created": "Itinerante solicitado",
+  "itinerant_appointments.approved": "Itinerante aprobado",
+  "itinerant_appointments.cancelled": "Itinerante cancelado",
+  "itinerant_appointments.status_changed": "Itinerante actualizado",
   "schedule_configs.created": "Horario agregado",
   "schedule_configs.updated": "Horario actualizado",
   "schedule_configs.deleted": "Horario eliminado",
@@ -55,7 +54,7 @@ const actionLabels: Record<string, string> = {
 const entityLabels: Record<string, string> = {
   profiles: "Usuarios",
   cdhf_appointments: "Citas CdHF",
-  itinerant_appointments: "Turnos itinerantes",
+  itinerant_appointments: "Itinerantes",
   schedule_configs: "Horarios",
   blocked_dates: "Fechas bloqueadas",
   temple_trips: "Viajes al templo",
@@ -91,9 +90,6 @@ function formatDetails(details: Record<string, unknown>): string[] {
   }
   if (typeof details.time === "string" && details.time.trim()) {
     chips.push(`Hora: ${details.time.slice(0, 5)}`);
-  }
-  if (typeof details.status_after === "string" && details.status_after.trim()) {
-    chips.push(`Estado: ${details.status_after}`);
   }
   return chips;
 }
@@ -136,10 +132,9 @@ export default function AuditHistory({
           <div>
             <CardTitle className="flex items-center gap-2 font-serif text-xl text-emerald-900">
               <History className="h-5 w-5 text-emerald-700" />
-              Historial de actividad
+              Historial
             </CardTitle>
             <CardDescription>
-              Registro de solo lectura de las acciones realizadas en el sistema.
               {logs.length > 0
                 ? ` Mostrando ${startIndex + 1}-${startIndex + visibleLogs.length} de ${logs.length} eventos.`
                 : " Sin eventos disponibles."}
