@@ -767,7 +767,7 @@ export default function ItinerantRequestForm({
                   disabled={itinerantSubmitting}
                 >
                   <SelectTrigger id="itinerant-time" className="bg-white">
-                    <SelectValue placeholder="Seleccione horario" />
+                    <SelectValue placeholder="Seleccione una fecha" />
                   </SelectTrigger>
                   <SelectContent>
                     {seasonalSlots.map((slot) => (

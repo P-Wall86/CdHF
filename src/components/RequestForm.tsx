@@ -21,6 +21,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import {
   AlertCircle,
+  CalendarDays,
   CalendarPlus,
   CheckCircle2,
   Clock,
@@ -719,12 +720,20 @@ function CdhfFields({
         </div>
       </div>
 
-      <div className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50/60 p-4">
-        <div className="space-y-1">
-          <Label className="flex items-center gap-1.5 text-sm font-semibold text-emerald-900">
-            <Clock className="h-4 w-4 text-emerald-700" />
-            Turnos disponibles CdHF
-          </Label>
+      <div className="space-y-4 rounded-2xl border border-slate-200 bg-slate-50/50 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="space-y-0.5">
+            <Label className="flex items-center gap-1.5 text-[15px] font-semibold text-emerald-900">
+              <CalendarDays className="h-4 w-4 text-emerald-700" />
+              Turnos disponibles CdHF
+            </Label>
+          </div>
+          {availabilityLoading && (
+            <span className="flex items-center gap-1 text-xs text-slate-500">
+              <Loader2 className="h-3 w-3 animate-spin" />
+              Verificando disponibilidad de horarios CdHF...
+            </span>
+          )}
         </div>
 
         {availabilityError && (
@@ -747,20 +756,14 @@ function CdhfFields({
             )}
           </div>
         )}
-        {availabilityLoading && (
-          <span className="flex items-center gap-1 text-xs text-slate-500">
-            <Loader2 className="h-3 w-3 animate-spin" />
-            Verificando disponibilidad de horarios CdHF...
-          </span>
-        )}
 
-        <div className="space-y-4">
+        <div className="space-y-2.5">
           {dateGroups.map((group) => (
-            <div key={group.label} className="space-y-2">
-              <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+            <div key={group.label} className="space-y-2.5">
+              <p className="text-xs font-semibold uppercase tracking-wide text-slate-800">
                 {group.label}
               </p>
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
                 {group.dates.map((dateKey) => {
                   const local = parseLocalDate(dateKey);
                   const cardsForDay = getCdhfTimeCardsForDate(dateKey);
@@ -829,14 +832,23 @@ function CdhfFields({
             </div>
           ))}
         </div>
+        {errors.date && (
+          <div className="border-t border-slate-200 pt-3">
+            <p className="text-xs text-rose-600">{errors.date}</p>
+          </div>
+        )}
+      </div>
 
-        <div className="space-y-2 border-t border-slate-200 pt-3">
-          <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+      <div className="space-y-2.5 rounded-2xl border border-slate-200 bg-slate-50/50 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Label className="flex items-center gap-1.5 text-sm font-semibold text-emerald-900">
+            <Clock className="h-4 w-4 text-emerald-700" />
             Horarios del CdHF
-          </p>
-          {!form.date ? (
+          </Label>
+        </div>
+        {!form.date ? (
             <p className="rounded-xl border border-dashed border-slate-300 bg-white px-3 py-2.5 text-xs text-slate-500">
-              Seleccione horario.
+              Seleccione una fecha
             </p>
           ) : blockedDateSet.has(form.date) ? (
             <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs text-amber-900">
@@ -892,13 +904,9 @@ function CdhfFields({
               })}
             </div>
           )}
-          {errors.date && (
-            <p className="text-xs text-rose-600">{errors.date}</p>
-          )}
           {errors.time && (
             <p className="text-xs text-rose-600">{errors.time}</p>
           )}
-        </div>
       </div>
     </div>
   );
