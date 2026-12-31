@@ -231,7 +231,7 @@ export default function TempleTripsCarousel({ trips }: Props) {
             </span>
             <div className="min-w-0">
               <h2 className="font-serif text-base font-bold text-emerald-900 sm:text-lg">
-                Viajes al templo
+                Próximos viajes al templo
               </h2>
               <p className="text-xs text-slate-500">
                 {activeTrips.length === 1

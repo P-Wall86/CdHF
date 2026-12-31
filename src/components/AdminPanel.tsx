@@ -1378,8 +1378,8 @@ export default function AdminPanel({
             },
             {
               key: "historial",
-              label: "Historial",
-              value: "Ver",
+              label: "Ver historial",
+              value: "",
               color: "text-sky-700",
               activeClass: "border-sky-400 bg-sky-50 ring-sky-200",
               activeText: "text-sky-800",
@@ -1405,21 +1405,31 @@ export default function AdminPanel({
                   : "border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50"
               }`}
             >
-              <div className="flex items-center justify-between gap-2">
-                <div className="min-w-0">
+              <div className="flex h-full items-center justify-between gap-2">
+                {card.key === "historial" ? (
                   <p
-                    className={`truncate text-[11px] font-semibold uppercase tracking-wide sm:text-xs ${
-                      isActive ? card.activeText : "text-slate-500"
+                    className={`whitespace-nowrap text-xs font-medium sm:text-sm ${
+                      isActive ? card.activeText : "text-slate-600"
                     }`}
                   >
-                    {card.label}
+                    Ver historial
                   </p>
-                  <p
-                    className={`text-2xl font-bold sm:text-3xl ${card.color}`}
-                  >
-                    {card.value}
-                  </p>
-                </div>
+                ) : (
+                  <div className="min-w-0">
+                    <p
+                      className={`truncate text-[11px] font-semibold uppercase tracking-wide sm:text-xs ${
+                        isActive ? card.activeText : "text-slate-500"
+                      }`}
+                    >
+                      {card.label}
+                    </p>
+                    <p
+                      className={`text-2xl font-bold sm:text-3xl ${card.color}`}
+                    >
+                      {card.value}
+                    </p>
+                  </div>
+                )}
                 <div
                   className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl sm:h-11 sm:w-11 ${
                     isActive ? card.iconBg : "bg-slate-100"
@@ -1589,10 +1599,6 @@ export default function AdminPanel({
                   <MapPin className="h-5 w-5 text-emerald-700" />
                   Viajes al templo
                 </CardTitle>
-                <CardDescription>
-                  Cree y edite los viajes vigentes y sus folletos. Los viajes
-                  activos se muestran en la vista pública.
-                </CardDescription>
               </div>
               <Button
                 type="button"
@@ -2252,7 +2258,7 @@ export default function AdminPanel({
                 : "Nuevo viaje al templo"}
             </DialogTitle>
             <DialogDescription>
-              Complete los datos del viaje y agregue opcionalmente un flyer.
+              Complete con los datos correspondientes.
             </DialogDescription>
           </DialogHeader>
 
@@ -2261,7 +2267,7 @@ export default function AdminPanel({
               <Label htmlFor="temple-trip-title">Título</Label>
               <Input
                 id="temple-trip-title"
-                placeholder="Ej. Viaje al Templo de Buenos Aires"
+                placeholder="Ej. Viaje Barrio Lavalle"
                 value={templeTripForm.title}
                 onChange={(e) =>
                   setTempleTripForm((prev) => ({
@@ -2290,7 +2296,7 @@ export default function AdminPanel({
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="temple-trip-time">Horario (opcional)</Label>
+                <Label htmlFor="temple-trip-time">Hora de salida</Label>
                 <Input
                   id="temple-trip-time"
                   placeholder="Ej. 07:00 - 18:00"
@@ -2308,11 +2314,11 @@ export default function AdminPanel({
 
             <div className="space-y-2">
               <Label htmlFor="temple-trip-description">
-                Descripción (opcional)
+                Descripción
               </Label>
               <Textarea
                 id="temple-trip-description"
-                placeholder="Detalles del viaje, punto de encuentro, requisitos..."
+                placeholder="Precio del viaje, punto de encuentro, requisitos..."
                 value={templeTripForm.description}
                 onChange={(e) =>
                   setTempleTripForm((prev) => ({
@@ -2453,11 +2459,10 @@ export default function AdminPanel({
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 font-serif text-rose-900">
               <Trash2 className="h-5 w-5 text-rose-700" />
-              Eliminar viaje al templo
+              Eliminar viaje
             </DialogTitle>
             <DialogDescription>
-              {templeTripDeleteTarget?.title}. Esta acción quitará el viaje de
-              la aplicación.
+              Esta acción quitará el viaje seleccionado.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:space-x-0">
