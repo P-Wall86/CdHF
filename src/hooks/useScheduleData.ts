@@ -167,7 +167,6 @@ export function useScheduleData() {
         db
           .from("temple_trips")
           .select("*")
-          .eq("is_active", true)
           .order("date", { ascending: true }),
         db
           .from("blocked_dates")
@@ -320,6 +319,74 @@ export function useScheduleData() {
 
       setTempleTrips((prev) => prev.filter((trip) => trip.id !== id));
       return { data, error: null };
+    },
+    []
+  );
+
+  const uploadTempleTripFlyer = useCallback(
+    async (file: File): Promise<ScheduleDataResult<string>> => {
+      try {
+        const rawName = file.name || "flyer";
+        const extensionMatch = /\.([a-zA-Z0-9]+)$/.exec(rawName);
+        const rawExtension = extensionMatch?.[1]?.toLowerCase();
+        const extension =
+          rawExtension === "jpg" ||
+          rawExtension === "jpeg" ||
+          rawExtension === "png" ||
+          rawExtension === "webp"
+            ? rawExtension
+            : file.type === "image/png"
+              ? "png"
+              : file.type === "image/webp"
+                ? "webp"
+                : "jpg";
+        const uniqueId =
+          typeof crypto !== "undefined" &&
+          typeof crypto.randomUUID === "function"
+            ? crypto.randomUUID()
+            : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+        const path = `flyers/${uniqueId}.${extension}`;
+
+        const { error: uploadError } = await supabase.storage
+          .from("temple-flyers")
+          .upload(path, file, {
+            cacheControl: "3600",
+            upsert: false,
+            contentType: file.type || undefined,
+          });
+
+        if (uploadError) {
+          return {
+            data: null,
+            error: translateError(
+              uploadError,
+              "No se pudo subir el flyer. Verifique que el bucket temple-flyers exista, sea público y permita cargas de administración."
+            ),
+          };
+        }
+
+        const { data: publicUrlData } = supabase.storage
+          .from("temple-flyers")
+          .getPublicUrl(path);
+        const publicUrl = publicUrlData?.publicUrl;
+
+        if (!publicUrl) {
+          return {
+            data: null,
+            error: "No se pudo obtener la URL pública del flyer subido.",
+          };
+        }
+
+        return { data: publicUrl, error: null };
+      } catch (unexpectedError) {
+        return {
+          data: null,
+          error: translateError(
+            unexpectedError,
+            "No se pudo subir el flyer. Verifique su conexión e intente nuevamente."
+          ),
+        };
+      }
     },
     []
   );
@@ -539,6 +606,7 @@ export function useScheduleData() {
     createTempleTrip,
     updateTempleTrip,
     deleteTempleTrip,
+    uploadTempleTripFlyer,
     createBlockedDate,
     updateBlockedDate,
     deleteBlockedDate,

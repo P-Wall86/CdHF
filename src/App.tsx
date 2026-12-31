@@ -13,6 +13,7 @@ import RequestForm from "@/components/RequestForm";
 import AdminPanel from "@/components/AdminPanel";
 import AdminLogin from "@/components/AdminLogin";
 import ItinerantPanel from "@/components/ItinerantPanel";
+import TempleTripsCarousel from "@/components/TempleTripsCarousel";
 import ErrorScreen from "@/components/ErrorScreen";
 import { supabaseConfigError } from "@/lib/supabase";
 import { profileRoleLabels } from "@/utils/roles";
@@ -50,7 +51,15 @@ function AgendaApp() {
     refreshProfile,
   } = useAuth();
 
-  const { blockedDates, error: scheduleError } = useScheduleData();
+  const {
+    templeTrips,
+    blockedDates,
+    error: scheduleError,
+    createTempleTrip,
+    updateTempleTrip,
+    deleteTempleTrip,
+    uploadTempleTripFlyer,
+  } = useScheduleData();
 
   const {
     appointments: cdhfAppointments,
@@ -273,6 +282,7 @@ function AgendaApp() {
               blockedDates={blockedDates}
               onFetchOccupiedSlots={fetchCdhfOccupiedSlots}
             />
+            <TempleTripsCarousel trips={templeTrips} />
           </TabsContent>
 
           {showItinerantTab && (
@@ -317,6 +327,11 @@ function AgendaApp() {
                   isAdmin={isAdmin}
                   adminName={profile?.full_name ?? null}
                   onCreateUser={createManagedUser}
+                  templeTrips={templeTrips}
+                  onCreateTempleTrip={createTempleTrip}
+                  onUpdateTempleTrip={updateTempleTrip}
+                  onDeleteTempleTrip={deleteTempleTrip}
+                  onUploadTempleTripFlyer={uploadTempleTripFlyer}
                 />
               ) : user ? (
                 <div className="mx-auto max-w-md rounded-2xl border border-emerald-900/10 bg-white p-8 text-center shadow-md">
@@ -359,11 +374,17 @@ function AgendaApp() {
         </Tabs>
       </main>
 
-      <footer className="border-t border-slate-200 bg-white/60 py-6 text-center text-xs text-slate-500">
-        <div className="mx-auto max-w-4xl px-4 sm:px-6">
+      <footer className="border-t border-slate-200 bg-white/60 pb-3 pt-4 text-center text-xs text-slate-500 sm:py-6">
+        <div className="mx-auto flex max-w-4xl flex-col items-center gap-0.5 px-4 text-center sm:flex-row sm:flex-wrap sm:justify-center sm:gap-x-2 sm:px-6">
           <span className="break-words">
             © {new Date().getFullYear()} Centro de Historia Familiar · Estaca
-            Posadas — Tecnología Estaca Posadas
+            Posadas
+          </span>
+          <span className="hidden sm:inline" aria-hidden="true">
+            —
+          </span>
+          <span className="break-words">
+            Desarrollado por Tecnología Estaca Posadas
           </span>
         </div>
       </footer>

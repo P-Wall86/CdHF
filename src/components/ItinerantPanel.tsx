@@ -543,10 +543,11 @@ export default function ItinerantPanel({
               </div>
             )}
 
-            <DialogFooter>
+            <DialogFooter className="flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:space-x-0">
               <Button
                 type="button"
                 variant="outline"
+                className="h-11 w-full border-slate-300 bg-white text-slate-700 hover:bg-slate-100 sm:h-10 sm:w-auto"
                 onClick={closeReasonDialog}
                 disabled={reasonSubmitting}
               >
@@ -554,7 +555,7 @@ export default function ItinerantPanel({
               </Button>
               <Button
                 type="submit"
-                className="gap-2 bg-rose-600 text-white hover:bg-rose-700"
+                className="h-11 w-full gap-2 bg-rose-600 text-white hover:bg-rose-700 sm:h-10 sm:w-auto"
                 disabled={reasonSubmitting}
               >
                 {reasonSubmitting ? (

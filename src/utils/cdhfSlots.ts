@@ -5,6 +5,8 @@ export interface CdhfTimeCard {
   startTime: string;
   endTime: string;
   label: string;
+  /** Optional slot name for split windows, e.g. "Turno 1". */
+  title?: string;
 }
 
 function timeToMinutes(value: string): number | null {
@@ -24,16 +26,47 @@ function minutesToTime(totalMinutes: number): string {
 
 /**
  * Expands the seasonal CdHF schedule windows from `getCdhfSlotsForDate` into
- * selectable one-hour cards. Three-hour windows (17:00-20:00 / 16:00-19:00)
- * become three cards; shorter windows (e.g. Wednesday 10:00-11:30) keep their
- * existing single card.
+ * selectable cards:
+ * - 90-minute windows (Wednesday 10:00-11:30) split into two 45-minute
+ *   slots: "Turno 1" (10:00 a 10:45) and "Turno 2" (10:45 a 11:30).
+ * - Three-hour windows (17:00-20:00 / 16:00-19:00) become three one-hour cards.
+ * - Any other shorter window keeps its existing single card.
  */
 export function getCdhfTimeCardsForDate(dateKey: string): CdhfTimeCard[] {
   const cards: CdhfTimeCard[] = [];
   for (const slot of getCdhfSlotsForDate(dateKey)) {
     const start = timeToMinutes(slot.startTime);
     const end = timeToMinutes(slot.endTime);
-    if (start === null || end === null || end - start < 180) {
+    if (start === null || end === null) {
+      cards.push({
+        value: slot.value,
+        startTime: slot.startTime,
+        endTime: slot.endTime,
+        label: slot.label,
+      });
+      continue;
+    }
+    const duration = end - start;
+    if (duration === 90) {
+      const midpoint = start + 45;
+      const ranges = [
+        { label: "Turno 1", from: start, to: midpoint },
+        { label: "Turno 2", from: midpoint, to: end },
+      ];
+      for (const range of ranges) {
+        const segmentStart = minutesToTime(range.from);
+        const segmentEnd = minutesToTime(range.to);
+        cards.push({
+          value: segmentStart,
+          startTime: segmentStart,
+          endTime: segmentEnd,
+          label: `${segmentStart} a ${segmentEnd}`,
+          title: range.label,
+        });
+      }
+      continue;
+    }
+    if (duration < 180) {
       cards.push({
         value: slot.value,
         startTime: slot.startTime,

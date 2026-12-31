@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Card,
   CardContent,
@@ -35,10 +35,16 @@ import {
   ClipboardList,
   Edit3,
   History,
+  ImagePlus,
   Inbox,
   Loader2,
   LogOut,
+  MapPin,
+  Plus,
+  Save,
   Search,
+  Trash2,
+  Upload,
   UserPlus,
   XCircle,
 } from "lucide-react";
@@ -49,6 +55,7 @@ import type {
   ItinerantAppointment,
   LdsAccountStatus,
   Modality,
+  TempleTrip,
 } from "@/types/database";
 import type {
   CdhfAppointmentUpdate,
@@ -63,6 +70,11 @@ import type {
   AuthActionResult,
   CreateManagedUserInput,
 } from "@/hooks/useAuth";
+import type {
+  ScheduleDataResult,
+  TempleTripInput,
+  TempleTripUpdate,
+} from "@/hooks/useScheduleData";
 import CreateUserDialog from "@/components/CreateUserDialog";
 import AuditHistory from "@/components/AuditHistory";
 import { useAuditLogs } from "@/hooks/useAuditLogs";
@@ -109,6 +121,18 @@ interface Props {
   isAdmin: boolean;
   adminName?: string | null;
   onCreateUser: (input: CreateManagedUserInput) => Promise<AuthActionResult>;
+  templeTrips: TempleTrip[];
+  onCreateTempleTrip: (
+    input: TempleTripInput
+  ) => Promise<ScheduleDataResult<TempleTrip>>;
+  onUpdateTempleTrip: (
+    id: string,
+    patch: TempleTripUpdate
+  ) => Promise<ScheduleDataResult<TempleTrip>>;
+  onDeleteTempleTrip: (id: string) => Promise<ScheduleDataResult<TempleTrip>>;
+  onUploadTempleTripFlyer: (
+    file: File
+  ) => Promise<ScheduleDataResult<string>>;
 }
 
 type PanelTab = "cdhf" | "itinerant";
@@ -171,6 +195,31 @@ interface ItinerantEditForm {
   unit: string;
   phone: string;
 }
+
+interface TempleTripForm {
+  title: string;
+  description: string;
+  date: string;
+  time_range: string;
+  is_active: boolean;
+  flyer_url: string | null;
+}
+
+const emptyTempleTripForm: TempleTripForm = {
+  title: "",
+  description: "",
+  date: "",
+  time_range: "",
+  is_active: true,
+  flyer_url: null,
+};
+
+const TEMPLE_FLYER_MAX_BYTES = 5 * 1024 * 1024;
+const TEMPLE_FLYER_TYPES = [
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+] as const;
 
 type EditTarget =
   | { kind: "cdhf"; appointment: CdhfAppointment }
@@ -391,6 +440,11 @@ export default function AdminPanel({
   isAdmin,
   adminName,
   onCreateUser,
+  templeTrips,
+  onCreateTempleTrip,
+  onUpdateTempleTrip,
+  onDeleteTempleTrip,
+  onUploadTempleTripFlyer,
 }: Props) {
   const [activeTab, setActiveTab] = useState<PanelTab>("cdhf");
   const [activeView, setActiveView] = useState<StatusView>("pending");
@@ -419,6 +473,26 @@ export default function AdminPanel({
 
   const [createUserOpen, setCreateUserOpen] = useState(false);
   const [logoutLoading, setLogoutLoading] = useState(false);
+
+  const [templeTripDialogOpen, setTempleTripDialogOpen] = useState(false);
+  const [templeTripEditingId, setTempleTripEditingId] = useState<string | null>(
+    null
+  );
+  const [templeTripForm, setTempleTripForm] =
+    useState<TempleTripForm>(emptyTempleTripForm);
+  const [templeTripSaving, setTempleTripSaving] = useState(false);
+  const [templeTripError, setTempleTripError] = useState<string | null>(null);
+  const [templeTripFlyerFile, setTempleTripFlyerFile] = useState<File | null>(
+    null
+  );
+  const [templeTripFlyerPreview, setTempleTripFlyerPreview] = useState<
+    string | null
+  >(null);
+  const [templeTripFlyerInputKey, setTempleTripFlyerInputKey] = useState(0);
+  const templeTripFlyerInputRef = useRef<HTMLInputElement>(null);
+  const [templeTripDeleteTarget, setTempleTripDeleteTarget] =
+    useState<TempleTrip | null>(null);
+  const [templeTripDeleting, setTempleTripDeleting] = useState(false);
 
   const {
     logs: auditLogs,
@@ -864,6 +938,169 @@ export default function AdminPanel({
     }
   };
 
+  useEffect(() => {
+    if (!templeTripFlyerPreview?.startsWith("blob:")) return;
+    const previewUrl = templeTripFlyerPreview;
+    return () => URL.revokeObjectURL(previewUrl);
+  }, [templeTripFlyerPreview]);
+
+  const resetTempleTripDialog = () => {
+    setTempleTripDialogOpen(false);
+    setTempleTripEditingId(null);
+    setTempleTripForm(emptyTempleTripForm);
+    setTempleTripFlyerFile(null);
+    setTempleTripFlyerPreview(null);
+    setTempleTripError(null);
+    setTempleTripFlyerInputKey((prev) => prev + 1);
+  };
+
+  const openCreateTempleTrip = () => {
+    setTempleTripEditingId(null);
+    setTempleTripForm(emptyTempleTripForm);
+    setTempleTripFlyerFile(null);
+    setTempleTripFlyerPreview(null);
+    setTempleTripError(null);
+    setTempleTripFlyerInputKey((prev) => prev + 1);
+    setTempleTripDialogOpen(true);
+  };
+
+  const openEditTempleTrip = (trip: TempleTrip) => {
+    setTempleTripEditingId(trip.id);
+    setTempleTripForm({
+      title: trip.title,
+      description: trip.description ?? "",
+      date: trip.date,
+      time_range: trip.time_range ?? "",
+      is_active: trip.is_active !== false,
+      flyer_url: trip.flyer_url ?? null,
+    });
+    setTempleTripFlyerFile(null);
+    setTempleTripFlyerPreview(trip.flyer_url ?? null);
+    setTempleTripError(null);
+    setTempleTripFlyerInputKey((prev) => prev + 1);
+    setTempleTripDialogOpen(true);
+  };
+
+  const closeTempleTripDialog = () => {
+    if (templeTripSaving) return;
+    resetTempleTripDialog();
+  };
+
+  const handleTempleTripFlyerChange = (
+    event: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+
+    if (!TEMPLE_FLYER_TYPES.includes(file.type as (typeof TEMPLE_FLYER_TYPES)[number])) {
+      setTempleTripError(
+        "Formato no válido. Seleccione una imagen JPG, PNG o WebP."
+      );
+      event.target.value = "";
+      return;
+    }
+    if (file.size > TEMPLE_FLYER_MAX_BYTES) {
+      setTempleTripError("El flyer no puede superar los 5 MB.");
+      event.target.value = "";
+      return;
+    }
+
+    setTempleTripError(null);
+    setTempleTripFlyerFile(file);
+    setTempleTripFlyerPreview(URL.createObjectURL(file));
+  };
+
+  const handleRemoveTempleTripFlyer = () => {
+    setTempleTripFlyerFile(null);
+    setTempleTripFlyerPreview(null);
+    setTempleTripForm((prev) => ({ ...prev, flyer_url: null }));
+    setTempleTripError(null);
+    setTempleTripFlyerInputKey((prev) => prev + 1);
+  };
+
+  const handleTempleTripSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!templeTripForm.title.trim()) {
+      setTempleTripError("Ingrese un título para el viaje.");
+      return;
+    }
+    if (!templeTripForm.date) {
+      setTempleTripError("Seleccione la fecha del viaje.");
+      return;
+    }
+
+    setTempleTripSaving(true);
+    setTempleTripError(null);
+
+    try {
+      let flyerUrl = templeTripForm.flyer_url ?? null;
+      if (templeTripFlyerFile) {
+        const uploadResult = await onUploadTempleTripFlyer(
+          templeTripFlyerFile
+        );
+        if (uploadResult.error || !uploadResult.data) {
+          setTempleTripError(
+            uploadResult.error ?? "No se pudo subir el flyer."
+          );
+          return;
+        }
+        flyerUrl = uploadResult.data;
+      }
+
+      const payload: TempleTripInput = {
+        title: templeTripForm.title.trim(),
+        description: templeTripForm.description.trim() || null,
+        date: templeTripForm.date,
+        time_range: templeTripForm.time_range.trim() || null,
+        flyer_url: flyerUrl,
+        is_active: templeTripForm.is_active,
+      };
+
+      const result = templeTripEditingId
+        ? await onUpdateTempleTrip(templeTripEditingId, payload)
+        : await onCreateTempleTrip(payload);
+
+      if (result.error || !result.data) {
+        setTempleTripError(
+          result.error ?? "No se pudo guardar el viaje al templo."
+        );
+        return;
+      }
+
+      setFeedbackSuccess(
+        templeTripEditingId
+          ? "Viaje al templo actualizado correctamente."
+          : "Viaje al templo creado correctamente."
+      );
+      resetTempleTripDialog();
+    } catch {
+      setTempleTripError("Ocurrió un error inesperado. Intente nuevamente.");
+    } finally {
+      setTempleTripSaving(false);
+    }
+  };
+
+  const handleDeleteTempleTrip = async () => {
+    if (!templeTripDeleteTarget) return;
+    setTempleTripDeleting(true);
+    try {
+      const result = await onDeleteTempleTrip(templeTripDeleteTarget.id);
+      if (result.error) {
+        setFeedbackError(
+          result.error ?? "No se pudo eliminar el viaje al templo."
+        );
+      } else {
+        setFeedbackSuccess("Viaje al templo eliminado correctamente.");
+      }
+      setTempleTripDeleteTarget(null);
+    } catch {
+      setFeedbackError("Ocurrió un error inesperado. Intente nuevamente.");
+      setTempleTripDeleteTarget(null);
+    } finally {
+      setTempleTripDeleting(false);
+    }
+  };
+
   const itinerantEditSlots = getItinerantSlotsForDate(itinerantEditForm.date);
   // Preserve legacy times stored on existing appointments unless the admin
   // explicitly changes them or moves the date to another season.
@@ -1067,10 +1304,11 @@ export default function AdminPanel({
         <div className="flex items-center gap-2 text-base text-slate-500">
           <span className="inline-flex h-2 w-2 rounded-full bg-emerald-500" />
           <span>
-            Bienvenido{" "}
+            ¡Hola,{" "}
             <strong className="font-semibold text-emerald-800">
               {welcomeName}
             </strong>
+            !
           </span>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -1342,6 +1580,123 @@ export default function AdminPanel({
         </Card>
       )}
 
+      {isAdmin && (
+        <Card className="rounded-2xl border-slate-200 bg-white shadow-md">
+          <CardHeader className="border-b border-slate-100">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <CardTitle className="flex items-center gap-2 font-serif text-xl text-emerald-900">
+                  <MapPin className="h-5 w-5 text-emerald-700" />
+                  Viajes al templo
+                </CardTitle>
+                <CardDescription>
+                  Cree y edite los viajes vigentes y sus folletos. Los viajes
+                  activos se muestran en la vista pública.
+                </CardDescription>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                className="gap-1 bg-emerald-700 hover:bg-emerald-800"
+                onClick={openCreateTempleTrip}
+              >
+                <Plus className="h-4 w-4" />
+                Nuevo viaje
+              </Button>
+            </div>
+          </CardHeader>
+          <CardContent className="space-y-3 pt-6">
+            {templeTrips.length === 0 ? (
+              <EmptyBlock
+                title="No hay viajes al templo cargados"
+                subtitle="Cree el primer viaje para mostrar su información y flyer."
+              />
+            ) : (
+              templeTrips.map((trip) => {
+                const flyerUrl = trip.flyer_url?.trim() || null;
+                return (
+                  <div
+                    key={trip.id}
+                    className="flex flex-col gap-4 rounded-2xl border border-slate-200 bg-slate-50/60 p-4 transition hover:border-emerald-300 hover:bg-emerald-50/40 sm:flex-row sm:items-center sm:justify-between"
+                  >
+                    <div className="flex min-w-0 flex-1 items-start gap-3">
+                      {flyerUrl ? (
+                        <img
+                          src={flyerUrl}
+                          alt={`Flyer de ${trip.title}`}
+                          loading="lazy"
+                          className="h-20 w-16 shrink-0 rounded-lg border border-slate-200 bg-white object-contain"
+                        />
+                      ) : (
+                        <div className="flex h-20 w-16 shrink-0 items-center justify-center rounded-lg border border-dashed border-slate-300 bg-white text-slate-400">
+                          <ImagePlus className="h-5 w-5" />
+                        </div>
+                      )}
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="font-semibold text-slate-800">
+                            {trip.title}
+                          </p>
+                          <Badge
+                            variant="outline"
+                            className={
+                              trip.is_active
+                                ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                                : "border-slate-200 bg-slate-100 text-slate-600"
+                            }
+                          >
+                            {trip.is_active ? "Activo" : "Inactivo"}
+                          </Badge>
+                          {flyerUrl && (
+                            <Badge
+                              variant="outline"
+                              className="border-teal-200 bg-teal-50 text-teal-800"
+                            >
+                              Con flyer
+                            </Badge>
+                          )}
+                        </div>
+                        <p className="text-sm font-medium text-emerald-800">
+                          {formatDateDMY(trip.date)}
+                          {trip.time_range ? ` · ${trip.time_range}` : ""}
+                        </p>
+                        {trip.description && (
+                          <p className="line-clamp-2 text-sm text-slate-600">
+                            {trip.description}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="gap-1 border-amber-300 text-amber-800 hover:bg-amber-50"
+                        onClick={() => openEditTempleTrip(trip)}
+                      >
+                        <Edit3 className="h-4 w-4" />
+                        Editar
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="gap-1 border-rose-300 text-rose-700 hover:bg-rose-50"
+                        onClick={() => setTempleTripDeleteTarget(trip)}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                        Eliminar
+                      </Button>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </CardContent>
+        </Card>
+      )}
+
       <Dialog
         open={!!editTarget}
         onOpenChange={(open) => {
@@ -1463,7 +1818,9 @@ export default function AdminPanel({
                             }`}
                           >
                             <span className="text-sm font-semibold">
-                              {card.label}
+                              {card.title
+                                ? `${card.title} · ${card.label}`
+                                : card.label}
                             </span>
                             <span
                               className={`text-[11px] font-medium ${
@@ -1853,10 +2210,11 @@ export default function AdminPanel({
 
             <ErrorBanner message={cancelError} />
 
-            <DialogFooter>
+            <DialogFooter className="flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:space-x-0">
               <Button
                 type="button"
                 variant="outline"
+                className="h-11 w-full border-slate-300 bg-white text-slate-700 hover:bg-slate-100 sm:h-10 sm:w-auto"
                 onClick={closeCancelDialog}
                 disabled={cancelLoading}
               >
@@ -1864,7 +2222,7 @@ export default function AdminPanel({
               </Button>
               <Button
                 type="submit"
-                className="gap-2 bg-rose-600 text-white hover:bg-rose-700"
+                className="h-11 w-full gap-2 bg-rose-600 text-white hover:bg-rose-700 sm:h-10 sm:w-auto"
                 disabled={cancelLoading}
               >
                 {cancelLoading ? (
@@ -1876,6 +2234,256 @@ export default function AdminPanel({
               </Button>
             </DialogFooter>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={templeTripDialogOpen}
+        onOpenChange={(open) => {
+          if (!open) closeTempleTripDialog();
+        }}
+      >
+        <DialogContent className="max-w-2xl rounded-2xl">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 font-serif text-emerald-900">
+              <MapPin className="h-5 w-5 text-emerald-700" />
+              {templeTripEditingId
+                ? "Editar viaje al templo"
+                : "Nuevo viaje al templo"}
+            </DialogTitle>
+            <DialogDescription>
+              Complete los datos del viaje y agregue opcionalmente un flyer.
+            </DialogDescription>
+          </DialogHeader>
+
+          <form onSubmit={handleTempleTripSubmit} className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="temple-trip-title">Título</Label>
+              <Input
+                id="temple-trip-title"
+                placeholder="Ej. Viaje al Templo de Buenos Aires"
+                value={templeTripForm.title}
+                onChange={(e) =>
+                  setTempleTripForm((prev) => ({
+                    ...prev,
+                    title: e.target.value,
+                  }))
+                }
+                disabled={templeTripSaving}
+              />
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-2">
+                <Label htmlFor="temple-trip-date">Fecha</Label>
+                <Input
+                  id="temple-trip-date"
+                  type="date"
+                  value={templeTripForm.date}
+                  onChange={(e) =>
+                    setTempleTripForm((prev) => ({
+                      ...prev,
+                      date: e.target.value,
+                    }))
+                  }
+                  disabled={templeTripSaving}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="temple-trip-time">Horario (opcional)</Label>
+                <Input
+                  id="temple-trip-time"
+                  placeholder="Ej. 07:00 - 18:00"
+                  value={templeTripForm.time_range}
+                  onChange={(e) =>
+                    setTempleTripForm((prev) => ({
+                      ...prev,
+                      time_range: e.target.value,
+                    }))
+                  }
+                  disabled={templeTripSaving}
+                />
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="temple-trip-description">
+                Descripción (opcional)
+              </Label>
+              <Textarea
+                id="temple-trip-description"
+                placeholder="Detalles del viaje, punto de encuentro, requisitos..."
+                value={templeTripForm.description}
+                onChange={(e) =>
+                  setTempleTripForm((prev) => ({
+                    ...prev,
+                    description: e.target.value,
+                  }))
+                }
+                rows={3}
+                disabled={templeTripSaving}
+              />
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="temple-trip-flyer">Flyer (opcional)</Label>
+              {templeTripFlyerPreview ? (
+                <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/60 p-3">
+                  <img
+                    src={templeTripFlyerPreview}
+                    alt="Vista previa del flyer"
+                    className="h-48 w-full rounded-lg border border-slate-200 bg-white object-contain"
+                  />
+                  <input
+                    key={templeTripFlyerInputKey}
+                    ref={templeTripFlyerInputRef}
+                    id="temple-trip-flyer"
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    onChange={handleTempleTripFlyerChange}
+                    disabled={templeTripSaving}
+                    className="sr-only"
+                  />
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="gap-1 border-emerald-300 text-emerald-800 hover:bg-emerald-50"
+                      disabled={templeTripSaving}
+                      onClick={() => templeTripFlyerInputRef.current?.click()}
+                    >
+                      <Upload className="h-4 w-4" />
+                      Reemplazar
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="gap-1 border-rose-300 text-rose-700 hover:bg-rose-50"
+                      disabled={templeTripSaving}
+                      onClick={handleRemoveTempleTripFlyer}
+                    >
+                      <Trash2 className="h-4 w-4" />
+                      Quitar flyer
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    key={templeTripFlyerInputKey}
+                    ref={templeTripFlyerInputRef}
+                    id="temple-trip-flyer"
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    onChange={handleTempleTripFlyerChange}
+                    disabled={templeTripSaving}
+                    className="sr-only"
+                  />
+                  <label
+                    htmlFor="temple-trip-flyer"
+                    className={`inline-flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-emerald-700 bg-emerald-700 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:border-emerald-800 hover:bg-emerald-800 focus-within:outline-none focus-within:ring-2 focus-within:ring-emerald-500 focus-within:ring-offset-2 ${
+                      templeTripSaving
+                        ? "pointer-events-none cursor-not-allowed opacity-60"
+                        : ""
+                    }`}
+                  >
+                    <Upload className="h-4 w-4" />
+                    Seleccionar imagen
+                  </label>
+                </div>
+              )}
+              <p className="text-xs text-slate-500">
+                JPG, PNG o WebP. Máximo 5 MB.
+              </p>
+            </div>
+
+            <label className="flex cursor-pointer items-center gap-2 text-sm text-slate-700">
+              <input
+                type="checkbox"
+                checked={templeTripForm.is_active}
+                onChange={(e) =>
+                  setTempleTripForm((prev) => ({
+                    ...prev,
+                    is_active: e.target.checked,
+                  }))
+                }
+                disabled={templeTripSaving}
+                className="h-4 w-4 accent-emerald-700"
+              />
+              Mostrar como viaje activo en la vista pública
+            </label>
+
+            <ErrorBanner message={templeTripError} />
+
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={closeTempleTripDialog}
+                disabled={templeTripSaving}
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="submit"
+                className="gap-2 bg-emerald-700 hover:bg-emerald-800"
+                disabled={templeTripSaving}
+              >
+                {templeTripSaving ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Save className="h-4 w-4" />
+                )}
+                {templeTripSaving ? "Guardando..." : "Guardar viaje"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={!!templeTripDeleteTarget}
+        onOpenChange={(open) => {
+          if (!open && !templeTripDeleting) setTempleTripDeleteTarget(null);
+        }}
+      >
+        <DialogContent className="rounded-2xl">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 font-serif text-rose-900">
+              <Trash2 className="h-5 w-5 text-rose-700" />
+              Eliminar viaje al templo
+            </DialogTitle>
+            <DialogDescription>
+              {templeTripDeleteTarget?.title}. Esta acción quitará el viaje de
+              la aplicación.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:space-x-0">
+            <Button
+              type="button"
+              variant="outline"
+              className="h-11 w-full border-slate-300 bg-white text-slate-700 hover:bg-slate-100 sm:h-10 sm:w-auto"
+              disabled={templeTripDeleting}
+              onClick={() => setTempleTripDeleteTarget(null)}
+            >
+              Volver
+            </Button>
+            <Button
+              type="button"
+              className="h-11 w-full gap-2 bg-rose-600 text-white hover:bg-rose-700 sm:h-10 sm:w-auto"
+              disabled={templeTripDeleting}
+              onClick={() => void handleDeleteTempleTrip()}
+            >
+              {templeTripDeleting ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Trash2 className="h-4 w-4" />
+              )}
+              Eliminar viaje
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
 

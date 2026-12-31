@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Card,
   CardContent,
@@ -104,11 +104,12 @@ type FormErrors = Record<string, string>;
 const CDHF_GROUP_ORGANIZATIONS: readonly string[] = [
   "Sociedad de Socorro",
   "Mujeres Jóvenes",
-  "Hombres Jóvenes",
+  "Primaria",
   "Cuórum de Élderes",
+  "Hombres Jóvenes",
 ];
 
-const CDHF_MAX_PEOPLE = 10;
+const CDHF_MAX_PEOPLE = 5;
 
 const ldsAccountLabels: Record<LdsAccountStatus, string> = {
   yes: "Sí, tengo cuenta",
@@ -118,7 +119,7 @@ const ldsAccountLabels: Record<LdsAccountStatus, string> = {
 
 const bookingTypeLabels: Record<BookingType, string> = {
   individual: "Turno individual",
-  group: "Turno en grupo",
+  group: "Turno grupal",
 };
 
 const bookingTypeMessageLabels: Record<BookingType, string> = {
@@ -238,7 +239,8 @@ function getAppointmentSlotLabel(appointment: CdhfAppointment): string {
   const card = getCdhfTimeCardsForDate(appointment.date).find(
     (item) => item.value === normalized
   );
-  return card?.label ?? normalized;
+  if (!card) return normalized;
+  return card.title ? `${card.title} · ${card.label}` : card.label;
 }
 
 function formatCdhfSlotWithHs(appointment: CdhfAppointment): string {
@@ -410,7 +412,7 @@ function buildWhatsAppGenericReceiptUrl(appointment: CdhfAppointment): string {
 
 function validateCdhfForm(form: CdhfForm): FormErrors {
   const errors: FormErrors = {};
-  if (!form.full_name.trim()) errors.full_name = "Ingrese el nombre.";
+  if (!form.full_name.trim()) errors.full_name = "Ingrese su nombre.";
   if (!form.phone.trim()) errors.phone = "Ingrese un teléfono de contacto.";
   if (form.bookingType === "group" && !form.organization.trim()) {
     errors.organization = "Seleccione la organización.";
@@ -491,6 +493,7 @@ function CdhfFields({
   availabilityError,
   availabilityLoading,
   onRetryAvailability,
+  autoScrollToTimeSlots = false,
 }: {
   idPrefix: string;
   form: CdhfForm;
@@ -503,7 +506,9 @@ function CdhfFields({
   availabilityError?: string | null;
   availabilityLoading?: boolean;
   onRetryAvailability?: () => void;
+  autoScrollToTimeSlots?: boolean;
 }) {
+  const timeSlotsRef = useRef<HTMLDivElement>(null);
   const bookingStartKey = useMemo(() => getCdhfBookingStartKey(new Date()), []);
   const occupiedKeys = useMemo(
     () =>
@@ -571,6 +576,14 @@ function CdhfFields({
       date: dateKey,
       time: canKeepTime ? form.time : "",
     });
+    if (autoScrollToTimeSlots) {
+      window.requestAnimationFrame(() => {
+        timeSlotsRef.current?.scrollIntoView({
+          behavior: "smooth",
+          block: "start",
+        });
+      });
+    }
   };
 
   return (
@@ -588,7 +601,7 @@ function CdhfFields({
           {(
             [
               { value: "individual", label: "Turno individual" },
-              { value: "group", label: "Turno en grupo" },
+              { value: "group", label: "Turno grupal" },
             ] as const
           ).map((option) => {
             const checked = form.bookingType === option.value;
@@ -870,7 +883,10 @@ function CdhfFields({
         )}
       </div>
 
-      <div className="space-y-2.5 rounded-2xl border border-slate-200 bg-slate-50/50 p-4">
+      <div
+        ref={timeSlotsRef}
+        className="scroll-mt-4 space-y-2.5 rounded-2xl border border-slate-200 bg-slate-50/50 p-4"
+      >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <Label className="flex items-center gap-1.5 text-sm font-semibold text-emerald-900">
             <Clock className="h-4 w-4 text-emerald-700" />
@@ -914,7 +930,9 @@ function CdhfFields({
                           : "border-emerald-300 bg-white text-emerald-900 hover:border-emerald-500 hover:bg-emerald-50"
                     }`}
                   >
-                    <span className="text-sm font-semibold">{card.label}</span>
+                    <span className="text-sm font-semibold">
+                      {card.title ? `${card.title} · ${card.label}` : card.label}
+                    </span>
                     <span
                       className={`text-[11px] font-medium ${
                         isTaken
@@ -1638,6 +1656,7 @@ export default function RequestForm({
                         ? () => void refreshAvailability()
                         : undefined
                     }
+                    autoScrollToTimeSlots
                   />
 
                   <ErrorMessage message={cdhfError} />

@@ -76,6 +76,7 @@ export interface TempleTrip {
   description: string | null;
   date: string;
   time_range: string | null;
+  flyer_url?: string | null;
   is_active: boolean;
   created_at: string;
 }
@@ -185,6 +186,7 @@ export interface Database {
           description?: string | null;
           date: string;
           time_range?: string | null;
+          flyer_url?: string | null;
           is_active?: boolean;
           created_at?: string;
         }
