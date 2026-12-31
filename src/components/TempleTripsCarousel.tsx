@@ -67,11 +67,11 @@ function FlyerImage({
     <button
       type="button"
       onClick={onClick}
-      className="group relative block h-full w-full cursor-zoom-in"
+      className="group relative block h-full w-full cursor-zoom-in focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-inset focus-visible:ring-forest"
       aria-label={zoomLabel}
     >
       {image}
-      <span className="pointer-events-none absolute bottom-2 right-2 inline-flex items-center gap-1 rounded-full bg-slate-900/75 px-2.5 py-1 text-[11px] font-medium text-white opacity-90 shadow-sm transition group-hover:bg-slate-900">
+      <span className="pointer-events-none absolute bottom-2 right-2 inline-flex items-center gap-1 rounded-full bg-slate-900/85 px-2.5 py-1 text-xs font-semibold text-white shadow-sm transition group-hover:bg-slate-900">
         <ZoomIn className="h-3.5 w-3.5" />
         Ampliar
       </span>
@@ -126,7 +126,7 @@ function TripMedia({
         onError={() => setFailedSrc(mediaUrl)}
       />
       {isFallback && (
-        <span className="pointer-events-none absolute left-2 top-2 rounded-full border border-slate-200 bg-white/90 px-2.5 py-1 text-[10px] font-semibold text-slate-600 shadow-sm backdrop-blur-sm">
+        <span className="pointer-events-none absolute left-2 top-2 rounded-full border border-line bg-white/95 px-2.5 py-1 text-xs font-semibold text-slate-700 shadow-sm">
           Imagen ilustrativa
         </span>
       )}
@@ -223,7 +223,7 @@ export default function TempleTripsCarousel({ trips }: Props) {
       className="mx-auto mt-6 w-full max-w-2xl"
       aria-label="Viajes al templo"
     >
-      <div className="rounded-2xl border border-emerald-900/10 bg-white shadow-sm">
+      <div className="rounded-2xl border border-line bg-white shadow-sm">
         <div className="flex items-center justify-between gap-3 px-4 py-3 sm:px-5">
           <div className="flex min-w-0 items-center gap-2.5">
             <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-emerald-700">
@@ -245,7 +245,7 @@ export default function TempleTripsCarousel({ trips }: Props) {
             onClick={() => setExpanded((prev) => !prev)}
             aria-expanded={expanded}
             aria-controls="temple-trips-panel"
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-emerald-200 bg-white px-3 py-1.5 text-xs font-semibold text-emerald-800 transition hover:border-emerald-400 hover:bg-emerald-50 sm:text-sm"
+            className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border border-line-strong bg-white px-4 py-2 text-sm font-semibold text-emerald-800 transition hover:border-emerald-700 hover:bg-emerald-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest focus-visible:ring-offset-2 sm:min-h-10"
           >
             {expanded ? "Ocultar" : "Ver viajes"}
             {expanded ? (
@@ -260,11 +260,11 @@ export default function TempleTripsCarousel({ trips }: Props) {
           <div
             ref={panelRef}
             id="temple-trips-panel"
-            className="scroll-mt-24 border-t border-slate-100 px-4 pb-4 pt-3 sm:px-5 sm:pb-5"
+            className="scroll-mt-24 border-t border-line px-4 pb-4 pt-3 sm:px-5 sm:pb-5"
           >
             {hasMultipleTrips && (
               <div className="mb-3 flex items-center justify-between gap-2">
-                <p className="text-xs text-slate-500">
+                <p className="text-sm text-slate-500">
                   Deslice para ver los demás viajes.
                 </p>
                 <div className="flex shrink-0 items-center gap-1.5">
@@ -273,18 +273,18 @@ export default function TempleTripsCarousel({ trips }: Props) {
                     onClick={() => scrollBySlide(-1)}
                     disabled={!canScrollPrev}
                     aria-label="Viaje anterior"
-                    className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-emerald-200 bg-white text-emerald-800 transition hover:border-emerald-400 hover:bg-emerald-50 disabled:cursor-not-allowed disabled:opacity-40"
+                    className="inline-flex h-11 w-11 items-center justify-center rounded-full border border-line-strong bg-white text-emerald-800 transition hover:border-emerald-700 hover:bg-emerald-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60 sm:h-10 sm:w-10"
                   >
-                    <ChevronLeft className="h-4 w-4" />
+                    <ChevronLeft className="h-5 w-5" />
                   </button>
                   <button
                     type="button"
                     onClick={() => scrollBySlide(1)}
                     disabled={!canScrollNext}
                     aria-label="Viaje siguiente"
-                    className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-emerald-200 bg-white text-emerald-800 transition hover:border-emerald-400 hover:bg-emerald-50 disabled:cursor-not-allowed disabled:opacity-40"
+                    className="inline-flex h-11 w-11 items-center justify-center rounded-full border border-line-strong bg-white text-emerald-800 transition hover:border-emerald-700 hover:bg-emerald-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60 sm:h-10 sm:w-10"
                   >
-                    <ChevronRight className="h-4 w-4" />
+                    <ChevronRight className="h-5 w-5" />
                   </button>
                 </div>
               </div>
@@ -299,7 +299,7 @@ export default function TempleTripsCarousel({ trips }: Props) {
                   key={trip.id}
                   className="w-full shrink-0 snap-center"
                 >
-                  <article className="mx-auto flex w-full flex-col overflow-hidden rounded-2xl border border-slate-200 bg-slate-50/60 shadow-sm">
+                  <article className="mx-auto flex w-full flex-col overflow-hidden rounded-2xl border border-line bg-slate-50/60 shadow-sm">
                     <TripMedia
                       trip={trip}
                       onOpenLightbox={(selectedTrip) =>
@@ -307,7 +307,7 @@ export default function TempleTripsCarousel({ trips }: Props) {
                       }
                     />
                     <div className="flex flex-1 flex-col gap-1.5 p-4 sm:p-5">
-                      <p className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs font-semibold text-emerald-700">
+                      <p className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm font-semibold tabular-nums text-emerald-800">
                         <CalendarDays className="h-3.5 w-3.5 shrink-0" />
                         {formatDateDMY(trip.date)}
                         {trip.time_range ? (
@@ -351,7 +351,7 @@ export default function TempleTripsCarousel({ trips }: Props) {
                 type="button"
                 onClick={() => setLightboxTrip(null)}
                 aria-label="Cerrar flyer"
-                className="absolute right-4 top-4 inline-flex h-10 w-10 items-center justify-center rounded-full border border-white/25 bg-white/10 text-white transition hover:bg-white/20"
+                className="absolute right-4 top-4 inline-flex h-11 w-11 items-center justify-center rounded-full border border-white/40 bg-white/15 text-white transition hover:bg-white/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -372,14 +372,14 @@ export default function TempleTripsCarousel({ trips }: Props) {
                   <p className="font-serif text-lg font-bold">
                     {lightboxTrip.title}
                   </p>
-                  <p className="text-xs text-emerald-100/90">
+                  <p className="text-sm tabular-nums text-emerald-50">
                     {formatDateDMY(lightboxTrip.date)}
                     {lightboxTrip.time_range
                       ? ` · ${lightboxTrip.time_range}`
                       : ""}
                   </p>
                   {lightboxIsFallback && (
-                    <p className="mt-1.5 inline-flex rounded-full border border-white/20 bg-white/10 px-2.5 py-1 text-[11px] font-medium text-emerald-50">
+                    <p className="mt-1.5 inline-flex rounded-full border border-white/30 bg-white/10 px-2.5 py-1 text-xs font-medium text-emerald-50">
                       Imagen ilustrativa
                     </p>
                   )}

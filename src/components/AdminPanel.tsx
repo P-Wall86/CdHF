@@ -407,7 +407,7 @@ function SuccessBanner({ message }: { message: string | null }) {
 
 function LoadingBlock({ label }: { label: string }) {
   return (
-    <div className="flex items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-slate-50 py-14 text-sm text-slate-500">
+    <div className="flex items-center justify-center gap-2 rounded-2xl border border-line bg-slate-50 py-14 text-sm text-slate-600">
       <Loader2 className="h-5 w-5 animate-spin text-emerald-700" />
       {label}
     </div>
@@ -416,10 +416,10 @@ function LoadingBlock({ label }: { label: string }) {
 
 function EmptyBlock({ title, subtitle }: { title: string; subtitle: string }) {
   return (
-    <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-slate-300 bg-slate-50 py-16 text-center">
-      <Inbox className="h-10 w-10 text-slate-400" />
-      <p className="font-medium text-slate-600">{title}</p>
-      <p className="text-sm text-slate-400">{subtitle}</p>
+    <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-line-strong bg-slate-50 py-16 text-center">
+      <Inbox className="h-10 w-10 text-slate-500" />
+      <p className="font-medium text-slate-700">{title}</p>
+      <p className="text-sm text-slate-600">{subtitle}</p>
     </div>
   );
 }
@@ -1168,11 +1168,11 @@ export default function AdminPanel({
             Tel: {appointment.phone} · {appointment.people_count} persona(s) ·
             Cuenta LDS: {getCdhfLdsLabel(appointment)}
           </p>
-          <p className="text-sm font-medium text-emerald-800">
+          <p className="text-sm font-medium tabular-nums text-emerald-800">
             {formatDateDMY(appointment.date)} · {formatTime(appointment.time)} hs
           </p>
           {isCancelled && appointment.cancellation_reason && (
-            <p className="text-xs italic text-rose-600">
+            <p className="text-xs italic text-rose-700">
               Motivo de cancelación: {appointment.cancellation_reason}
             </p>
           )}
@@ -1181,7 +1181,7 @@ export default function AdminPanel({
         <div className="flex flex-wrap gap-2">
           <Button
             size="sm"
-            className="gap-1 bg-emerald-700 hover:bg-emerald-800"
+            className="gap-1.5"
             disabled={status !== "pending" || confirmingId !== null}
             onClick={() => void handleConfirm("cdhf", appointment.id)}
           >
@@ -1241,11 +1241,11 @@ export default function AdminPanel({
             </span>
           </p>
           <p className="text-sm text-slate-600">{appointment.unit}</p>
-          <p className="text-sm font-medium text-emerald-800">
+          <p className="text-sm font-medium tabular-nums text-emerald-800">
             {formatDateDMY(appointment.date)} · {formatTime(appointment.time)} hs
           </p>
           {isCancelled && appointment.cancellation_reason && (
-            <p className="text-xs italic text-rose-600">
+            <p className="text-xs italic text-rose-700">
               Motivo de cancelación: {appointment.cancellation_reason}
             </p>
           )}
@@ -1254,7 +1254,7 @@ export default function AdminPanel({
         <div className="flex flex-wrap gap-2">
           <Button
             size="sm"
-            className="gap-1 bg-emerald-700 hover:bg-emerald-800"
+            className="gap-1.5"
             disabled={status !== "pending" || confirmingId !== null}
             onClick={() => void handleConfirm("itinerant", appointment.id)}
           >
@@ -1343,7 +1343,7 @@ export default function AdminPanel({
       <ErrorBanner message={feedbackError} />
       <SuccessBanner message={feedbackSuccess} />
 
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-4">
         {(
           [
             {
@@ -1408,7 +1408,7 @@ export default function AdminPanel({
               <div className="flex h-full items-center justify-between gap-2">
                 {card.key === "historial" ? (
                   <p
-                    className={`whitespace-nowrap text-xs font-medium sm:text-sm ${
+                    className={`whitespace-nowrap text-sm font-medium ${
                       isActive ? card.activeText : "text-slate-600"
                     }`}
                   >
@@ -1417,14 +1417,14 @@ export default function AdminPanel({
                 ) : (
                   <div className="min-w-0">
                     <p
-                      className={`truncate text-[11px] font-semibold uppercase tracking-wide sm:text-xs ${
+                      className={`truncate text-xs font-semibold uppercase tracking-wide ${
                         isActive ? card.activeText : "text-slate-500"
                       }`}
                     >
                       {card.label}
                     </p>
                     <p
-                      className={`text-2xl font-bold sm:text-3xl ${card.color}`}
+                      className={`text-2xl font-bold tabular-nums sm:text-3xl ${card.color}`}
                     >
                       {card.value}
                     </p>
@@ -1453,8 +1453,8 @@ export default function AdminPanel({
           />
         ) : null
       ) : (
-        <Card className="rounded-2xl border-slate-200 bg-white shadow-md">
-          <CardHeader className="border-b border-slate-100">
+        <Card className="rounded-2xl border-line bg-white shadow-md">
+          <CardHeader className="border-b border-line">
             <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
               <div>
                 <CardTitle className="flex items-center gap-2 font-serif text-xl text-emerald-900">
@@ -1501,7 +1501,7 @@ export default function AdminPanel({
 
             <div className="mt-4">
               <div className="relative">
-                <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
                 <Input
                   placeholder="Buscar por nombre, organización o teléfono..."
                   value={query}
@@ -1512,7 +1512,7 @@ export default function AdminPanel({
             </div>
 
             {monthFilter !== ALL_MONTHS && outOfScopeMatches > 0 && (
-              <div className="mt-3 flex flex-col gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 sm:flex-row sm:items-center sm:justify-between">
+              <div className="mt-3 flex flex-col gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900 sm:flex-row sm:items-center sm:justify-between">
                 <span>
                   Hay {outOfScopeMatches} solicitud
                   {outOfScopeMatches === 1 ? "" : "es"} en estado{" "}
@@ -1540,7 +1540,7 @@ export default function AdminPanel({
               <TabsList className="mb-4 flex h-auto w-full flex-col items-stretch gap-1 rounded-xl bg-slate-100 p-1 sm:inline-flex sm:w-auto sm:flex-row sm:items-center">
                 <TabsTrigger
                   value="cdhf"
-                  className="h-10 w-full justify-start gap-2 rounded-lg px-3 text-xs font-semibold data-[state=active]:bg-emerald-700 data-[state=active]:text-white sm:w-auto sm:justify-center sm:px-4 sm:text-sm"
+                  className="h-11 w-full justify-start gap-2 rounded-lg px-3 text-sm font-semibold data-[state=active]:bg-forest data-[state=active]:text-white sm:h-10 sm:w-auto sm:justify-center sm:px-4"
                 >
                   <CalendarDays className="h-4 w-4 shrink-0" />
                   Citas CdHF
@@ -1550,7 +1550,7 @@ export default function AdminPanel({
                 </TabsTrigger>
                 <TabsTrigger
                   value="itinerant"
-                  className="h-10 w-full justify-start gap-2 rounded-lg px-3 text-xs font-semibold data-[state=active]:bg-emerald-700 data-[state=active]:text-white sm:w-auto sm:justify-center sm:px-4 sm:text-sm"
+                  className="h-11 w-full justify-start gap-2 rounded-lg px-3 text-sm font-semibold data-[state=active]:bg-forest data-[state=active]:text-white sm:h-10 sm:w-auto sm:justify-center sm:px-4"
                 >
                   <CalendarClock className="h-4 w-4 shrink-0" />
                   Itinerantes
@@ -1591,8 +1591,8 @@ export default function AdminPanel({
       )}
 
       {isAdmin && (
-        <Card className="rounded-2xl border-slate-200 bg-white shadow-md">
-          <CardHeader className="border-b border-slate-100">
+        <Card className="rounded-2xl border-line bg-white shadow-md">
+          <CardHeader className="border-b border-line">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <CardTitle className="flex items-center gap-2 font-serif text-xl text-emerald-900">
@@ -1603,7 +1603,7 @@ export default function AdminPanel({
               <Button
                 type="button"
                 size="sm"
-                className="gap-1 bg-emerald-700 hover:bg-emerald-800"
+                className="gap-1.5"
                 onClick={openCreateTempleTrip}
               >
                 <Plus className="h-4 w-4" />
@@ -1623,7 +1623,7 @@ export default function AdminPanel({
                 return (
                   <div
                     key={trip.id}
-                    className="flex flex-col gap-4 rounded-2xl border border-slate-200 bg-slate-50/60 p-4 transition hover:border-emerald-300 hover:bg-emerald-50/40 sm:flex-row sm:items-center sm:justify-between"
+                    className="flex flex-col gap-4 rounded-2xl border border-line bg-slate-50/60 p-4 transition hover:border-emerald-300 hover:bg-emerald-50/40 sm:flex-row sm:items-center sm:justify-between"
                   >
                     <div className="flex min-w-0 flex-1 items-start gap-3">
                       {flyerUrl ? (
@@ -1631,10 +1631,10 @@ export default function AdminPanel({
                           src={flyerUrl}
                           alt={`Flyer de ${trip.title}`}
                           loading="lazy"
-                          className="h-20 w-16 shrink-0 rounded-lg border border-slate-200 bg-white object-contain"
+                          className="h-20 w-16 shrink-0 rounded-lg border border-line bg-white object-contain"
                         />
                       ) : (
-                        <div className="flex h-20 w-16 shrink-0 items-center justify-center rounded-lg border border-dashed border-slate-300 bg-white text-slate-400">
+                        <div className="flex h-20 w-16 shrink-0 items-center justify-center rounded-lg border border-dashed border-line-strong bg-white text-slate-500">
                           <ImagePlus className="h-5 w-5" />
                         </div>
                       )}
@@ -1662,7 +1662,7 @@ export default function AdminPanel({
                             </Badge>
                           )}
                         </div>
-                        <p className="text-sm font-medium text-emerald-800">
+                        <p className="text-sm font-medium tabular-nums text-emerald-800">
                           {formatDateDMY(trip.date)}
                           {trip.time_range ? ` · ${trip.time_range}` : ""}
                         </p>
@@ -1782,7 +1782,7 @@ export default function AdminPanel({
                 <div className="space-y-2 sm:col-span-2">
                   <Label>Horario (según temporada CdHF)</Label>
                   {!cdhfEditForm.date ? (
-                    <p className="rounded-xl border border-dashed border-slate-300 bg-slate-50 px-3 py-2.5 text-xs text-slate-500">
+                    <p className="rounded-xl border border-dashed border-line-strong bg-slate-50 px-3 py-2.5 text-sm text-slate-600">
                       Seleccione primero un día para ver los horarios
                       disponibles.
                     </p>
@@ -1815,9 +1815,9 @@ export default function AdminPanel({
                                 time: card.value,
                               }))
                             }
-                            className={`flex flex-col items-center rounded-xl border px-3 py-2.5 transition ${
+                            className={`flex min-h-[64px] flex-col items-center rounded-xl border px-3 py-2.5 tabular-nums transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest focus-visible:ring-offset-2 ${
                               isOccupiedByOther
-                                ? "cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400"
+                                ? "cursor-not-allowed border-line bg-unavailable text-unavailable-foreground"
                                 : isSelected
                                   ? "border-emerald-700 bg-emerald-700 text-white shadow-sm"
                                   : "border-emerald-300 bg-white text-emerald-900 hover:border-emerald-500 hover:bg-emerald-50"
@@ -1829,9 +1829,9 @@ export default function AdminPanel({
                                 : card.label}
                             </span>
                             <span
-                              className={`text-[11px] font-medium ${
+                              className={`text-xs font-medium ${
                                 isOccupiedByOther
-                                  ? "text-rose-500/90"
+                                  ? "text-rose-700"
                                   : isSelected
                                     ? "text-emerald-100"
                                     : "text-emerald-700"
@@ -1862,19 +1862,19 @@ export default function AdminPanel({
                           }
                           aria-pressed
                           onClick={() => undefined}
-                          className="flex flex-col items-center rounded-xl border border-emerald-700 bg-emerald-700 px-3 py-2.5 text-white shadow-sm disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-400"
+                          className="flex min-h-[64px] flex-col items-center rounded-xl border border-emerald-700 bg-emerald-700 px-3 py-2.5 tabular-nums text-white shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:border-line disabled:bg-unavailable disabled:text-unavailable-foreground"
                         >
                           <span className="text-sm font-semibold">
                             {cdhfEditForm.time}
                           </span>
-                          <span className="text-[11px] font-medium text-emerald-100">
+                          <span className="text-xs font-medium text-emerald-100">
                             Horario actual
                           </span>
                         </button>
                       )}
                     </div>
                   )}
-                  <p className="text-xs text-slate-500">
+                  <p className="text-sm text-slate-600">
                     Los horarios ocupados por otras citas no se pueden
                     seleccionar. Su cita conserva su horario actual sin
                     bloquearse a sí misma.
@@ -2144,7 +2144,7 @@ export default function AdminPanel({
                       )}
                     </SelectContent>
                   </Select>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-sm text-slate-600">
                     Opciones estacionales itinerantes (verano 17:00 - 19:00,
                     invierno 16:00 - 18:00). Los registros existentes conservan
                     su horario salvo que lo cambie explícitamente.
@@ -2166,7 +2166,7 @@ export default function AdminPanel({
               </Button>
               <Button
                 type="submit"
-                className="gap-2 bg-emerald-700 hover:bg-emerald-800"
+                className="gap-2"
                 disabled={editLoading}
               >
                 {editLoading ? (
@@ -2228,7 +2228,8 @@ export default function AdminPanel({
               </Button>
               <Button
                 type="submit"
-                className="h-11 w-full gap-2 bg-rose-600 text-white hover:bg-rose-700 sm:h-10 sm:w-auto"
+                variant="destructive"
+                className="h-11 w-full gap-2 sm:h-10 sm:w-auto"
                 disabled={cancelLoading}
               >
                 {cancelLoading ? (
@@ -2334,11 +2335,11 @@ export default function AdminPanel({
             <div className="space-y-2">
               <Label htmlFor="temple-trip-flyer">Flyer (opcional)</Label>
               {templeTripFlyerPreview ? (
-                <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/60 p-3">
+                <div className="space-y-3 rounded-xl border border-line bg-slate-50/60 p-3">
                   <img
                     src={templeTripFlyerPreview}
                     alt="Vista previa del flyer"
-                    className="h-48 w-full rounded-lg border border-slate-200 bg-white object-contain"
+                    className="h-48 w-full rounded-lg border border-line bg-white object-contain"
                   />
                   <input
                     key={templeTripFlyerInputKey}
@@ -2389,7 +2390,7 @@ export default function AdminPanel({
                   />
                   <label
                     htmlFor="temple-trip-flyer"
-                    className={`inline-flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-emerald-700 bg-emerald-700 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:border-emerald-800 hover:bg-emerald-800 focus-within:outline-none focus-within:ring-2 focus-within:ring-emerald-500 focus-within:ring-offset-2 ${
+                    className={`inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-lg border border-forest bg-forest px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:border-forest-hover hover:bg-forest-hover focus-within:outline-none focus-within:ring-2 focus-within:ring-forest focus-within:ring-offset-2 sm:min-h-10 ${
                       templeTripSaving
                         ? "pointer-events-none cursor-not-allowed opacity-60"
                         : ""
@@ -2400,12 +2401,12 @@ export default function AdminPanel({
                   </label>
                 </div>
               )}
-              <p className="text-xs text-slate-500">
+              <p className="text-sm text-slate-600">
                 JPG, PNG o WebP. Máximo 5 MB.
               </p>
             </div>
 
-            <label className="flex cursor-pointer items-center gap-2 text-sm text-slate-700">
+            <label className="flex min-h-11 cursor-pointer items-center gap-2.5 rounded-lg px-1 py-2 text-sm text-slate-700 focus-within:outline-none focus-within:ring-2 focus-within:ring-forest">
               <input
                 type="checkbox"
                 checked={templeTripForm.is_active}
@@ -2416,7 +2417,7 @@ export default function AdminPanel({
                   }))
                 }
                 disabled={templeTripSaving}
-                className="h-4 w-4 accent-emerald-700"
+                className="h-5 w-5 accent-emerald-700"
               />
               Mostrar como viaje activo en la vista pública
             </label>
@@ -2434,7 +2435,7 @@ export default function AdminPanel({
               </Button>
               <Button
                 type="submit"
-                className="gap-2 bg-emerald-700 hover:bg-emerald-800"
+                className="gap-2"
                 disabled={templeTripSaving}
               >
                 {templeTripSaving ? (
@@ -2477,7 +2478,8 @@ export default function AdminPanel({
             </Button>
             <Button
               type="button"
-              className="h-11 w-full gap-2 bg-rose-600 text-white hover:bg-rose-700 sm:h-10 sm:w-auto"
+              variant="destructive"
+              className="h-11 w-full gap-2 sm:h-10 sm:w-auto"
               disabled={templeTripDeleting}
               onClick={() => void handleDeleteTempleTrip()}
             >

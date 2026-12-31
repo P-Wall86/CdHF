@@ -126,8 +126,8 @@ export default function AuditHistory({
   }, [page, totalPages]);
 
   return (
-    <Card className="rounded-2xl border-slate-200 bg-white shadow-sm">
-      <CardHeader className="border-b border-slate-100">
+    <Card className="rounded-2xl border-line bg-white shadow-sm">
+      <CardHeader className="border-b border-line">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div>
             <CardTitle className="flex items-center gap-2 font-serif text-xl text-emerald-900">
@@ -174,8 +174,8 @@ export default function AuditHistory({
             Cargando historial...
           </div>
         ) : logs.length === 0 ? (
-          <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-slate-200 bg-slate-50/60 px-6 py-10 text-center">
-            <Inbox className="h-8 w-8 text-slate-400" />
+          <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-line bg-slate-50/60 px-6 py-10 text-center">
+            <Inbox className="h-8 w-8 text-slate-500" />
             <p className="font-medium text-slate-700">
               Todavía no hay eventos registrados
             </p>
@@ -192,7 +192,7 @@ export default function AuditHistory({
               return (
                 <li
                   key={log.id}
-                  className="rounded-xl border border-slate-200 bg-slate-50/40 px-4 py-3"
+                  className="rounded-xl border border-line bg-slate-50/40 px-4 py-3"
                 >
                   <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
                     <div className="space-y-1">
@@ -225,7 +225,7 @@ export default function AuditHistory({
                           {chips.map((chip) => (
                             <span
                               key={chip}
-                              className="rounded-md bg-white px-2 py-0.5 text-xs text-slate-600 ring-1 ring-slate-200"
+                              className="rounded-md bg-white px-2 py-0.5 text-xs text-slate-600 ring-1 ring-line tabular-nums"
                             >
                               {chip}
                             </span>
@@ -234,7 +234,7 @@ export default function AuditHistory({
                       )}
                     </div>
                     <div className="flex shrink-0 flex-col items-start gap-1 sm:items-end">
-                      <span className="text-xs text-slate-500">
+                      <span className="text-xs tabular-nums text-slate-500">
                         {formatDateTime(log.created_at)}
                       </span>
                       <span className="text-xs font-medium text-slate-600">
@@ -249,8 +249,8 @@ export default function AuditHistory({
               })}
             </ul>
             {totalPages > 1 && (
-              <div className="flex flex-col gap-2 border-t border-slate-100 pt-3 sm:flex-row sm:items-center sm:justify-between">
-                <p className="text-xs text-slate-500">
+              <div className="flex flex-col gap-2 border-t border-line pt-3 sm:flex-row sm:items-center sm:justify-between">
+                <p className="text-sm tabular-nums text-slate-500">
                   Página {currentPage} de {totalPages}
                 </p>
                 <div className="flex items-center gap-2">

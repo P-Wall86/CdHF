@@ -60,8 +60,8 @@ export default function AdminLogin({ onSignIn }: Props) {
 
   return (
     <div className="mx-auto max-w-md">
-      <Card className="rounded-2xl border-emerald-900/10 bg-white shadow-md">
-        <CardHeader className="border-b border-slate-100 text-center">
+      <Card className="rounded-2xl border-line bg-white shadow-md">
+        <CardHeader className="border-b border-line text-center">
           <div className="mx-auto mb-2 flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-100">
             <Lock className="h-7 w-7 text-emerald-700" />
           </div>
@@ -121,7 +121,7 @@ export default function AdminLogin({ onSignIn }: Props) {
 
             <Button
               type="submit"
-              className="w-full gap-2 bg-emerald-700 hover:bg-emerald-800"
+              className="h-12 w-full gap-2 sm:h-11"
               disabled={loading || !username.trim() || !password}
             >
               {loading ? (

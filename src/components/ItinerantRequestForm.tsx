@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Card,
   CardContent,
@@ -179,6 +179,22 @@ export default function ItinerantRequestForm({
   const [quarterOffset, setQuarterOffset] = useState<0 | 1>(0);
   const [allowExceptionalSundays, setAllowExceptionalSundays] = useState(false);
   const [aboutExpanded, setAboutExpanded] = useState(false);
+  const datesGridRef = useRef<HTMLDivElement | null>(null);
+  const timeSlotsRef = useRef<HTMLDivElement | null>(null);
+
+  const scrollToSection = (ref: { current: HTMLElement | null }) => {
+    requestAnimationFrame(() => {
+      const element = ref.current;
+      if (!element) return;
+      const reduceMotion = window.matchMedia(
+        "(prefers-reduced-motion: reduce)"
+      ).matches;
+      element.scrollIntoView({
+        behavior: reduceMotion ? "auto" : "smooth",
+        block: "start",
+      });
+    });
+  };
 
   const canSubmitItinerant =
     Boolean(onCreateItinerant) && (canRequestItinerant || isAdmin);
@@ -300,6 +316,7 @@ export default function ItinerantRequestForm({
       setItinerantForm((prev) => ({ ...prev, date: "" }));
       clearFieldErrors(["date"]);
     }
+    scrollToSection(datesGridRef);
   };
 
   const handleItinerantDateChange = (value: string) => {
@@ -320,6 +337,7 @@ export default function ItinerantRequestForm({
         date: `La fecha ${formatDateDMY(value)} ya tiene un itinerante asignado. Seleccione otra fecha.`,
       }));
     }
+    scrollToSection(timeSlotsRef);
   };
 
   const handleToggleExceptionalSundays = (checked: boolean) => {
@@ -684,7 +702,7 @@ export default function ItinerantRequestForm({
                   </div>
                 )}
 
-                <div className="space-y-2.5">
+                <div ref={datesGridRef} className="scroll-mt-6 space-y-2.5">
                   <p className="text-xs font-semibold uppercase tracking-wide text-slate-800">
                     Sábados
                   </p>
@@ -740,7 +758,10 @@ export default function ItinerantRequestForm({
                 )}
               </div>
 
-              <div className="space-y-2.5 rounded-2xl border border-slate-200 bg-slate-50/50 p-4">
+              <div
+                ref={timeSlotsRef}
+                className="scroll-mt-6 space-y-2.5 rounded-2xl border border-slate-200 bg-slate-50/50 p-4"
+              >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <Label
                     htmlFor="itinerant-time"

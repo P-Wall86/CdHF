@@ -96,6 +96,7 @@ function AgendaApp() {
   });
 
   const [tab, setTab] = useState("solicitar");
+  const leadersLoginRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (authLoading) return;
@@ -140,8 +141,8 @@ function AgendaApp() {
 
   if (authLoading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-gradient-to-b from-emerald-50 via-slate-50 to-slate-100">
-        <div className="flex flex-col items-center gap-3 rounded-2xl border border-emerald-900/10 bg-white px-8 py-6 shadow-md">
+      <div className="flex min-h-screen items-center justify-center bg-paper">
+        <div className="flex flex-col items-center gap-3 rounded-2xl border border-line bg-white px-8 py-6 shadow-md">
           <Loader2 className="h-8 w-8 animate-spin text-emerald-700" />
           <p className="text-sm font-medium text-slate-600">
             Cargando sesión...
@@ -163,7 +164,22 @@ function AgendaApp() {
   };
 
   const openLeadersPanel = () => {
-    if (!user || isAdmin) {
+    if (!user) {
+      setTab("admin");
+      requestAnimationFrame(() => {
+        const loginCard = leadersLoginRef.current;
+        if (!loginCard) return;
+        const reduceMotion = window.matchMedia(
+          "(prefers-reduced-motion: reduce)"
+        ).matches;
+        loginCard.scrollIntoView({
+          behavior: reduceMotion ? "auto" : "smooth",
+          block: "start",
+        });
+      });
+      return;
+    }
+    if (isAdmin) {
       setTab("admin");
     } else if (showItinerantTab) {
       setTab("itinerantes");
@@ -173,34 +189,32 @@ function AgendaApp() {
   };
 
   return (
-    <div className="flex min-h-screen flex-col bg-gradient-to-b from-emerald-50 via-slate-50 to-slate-100">
-      <header className="border-b border-emerald-900/10 bg-gradient-to-r from-emerald-800 via-teal-800 to-emerald-700 text-white shadow-md">
-        <div className="mx-auto max-w-6xl px-4 py-5 sm:px-6 sm:py-7">
-          <div className="flex flex-col items-center gap-3 lg:flex-row lg:items-center lg:justify-between lg:gap-4">
-            <div className="hidden w-40 shrink-0 lg:block" aria-hidden="true" />
-            <div className="min-w-0 flex-1 text-center">
-              <h1 className="break-words font-serif text-xl font-bold leading-snug tracking-tight sm:text-2xl md:text-3xl">
-                Centro de Historia Familiar - Estaca Posadas
+    <div className="flex min-h-screen flex-col bg-paper">
+      <header className="border-b border-forest-hover bg-forest text-white shadow-md">
+        <div className="mx-auto max-w-6xl px-4 py-5 sm:px-6 sm:py-6">
+          <div className="flex flex-col items-center justify-center gap-2 text-center sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:text-left">
+            <div className="min-w-0 max-w-full">
+              <h1 className="break-words font-serif text-xl font-bold leading-snug tracking-tight text-balance text-white sm:text-2xl md:text-3xl">
+                <span className="block">Centro de Historia Familiar</span>
+                <span className="block whitespace-nowrap">Estaca Posadas</span>
               </h1>
-              <p className="mt-1.5 text-xs font-medium tracking-wide text-emerald-50/85 sm:text-sm">
+              <p className="mt-1 text-sm font-medium leading-snug tracking-wide text-[#E6EFEA]">
                 Gestión de turnos
               </p>
             </div>
-            {!user ? (
-              <div className="flex w-full justify-center lg:w-40 lg:shrink-0 lg:justify-end">
+            {!user && (
+              <div className="flex w-full justify-center sm:w-auto sm:shrink-0 sm:justify-end">
                 <Button
                   type="button"
                   size="sm"
                   variant="ghost"
-                  className="h-8 gap-1.5 rounded-lg border border-white/25 bg-white/10 px-3 text-xs font-medium text-emerald-50 hover:bg-white/20 hover:text-white sm:h-9 sm:text-sm"
+                  className="min-h-11 w-full max-w-[16rem] gap-2 rounded-xl border border-white/40 bg-white/10 px-5 py-2 text-sm font-semibold leading-snug text-white hover:bg-white/20 hover:text-white focus-visible:ring-white focus-visible:ring-offset-forest sm:w-auto"
                   onClick={openLeadersPanel}
                 >
-                  <LogIn className="h-4 w-4" />
+                  <LogIn className="h-4 w-4 shrink-0" />
                   Panel de líderes
                 </Button>
               </div>
-            ) : (
-              <div className="hidden w-40 shrink-0 lg:block" aria-hidden="true" />
             )}
           </div>
         </div>
@@ -234,10 +248,10 @@ function AgendaApp() {
         <Tabs value={tab} onValueChange={setTab} className="w-full">
           {user && (
             <div className="mb-6 flex justify-center">
-              <TabsList className="flex h-auto w-full flex-col items-stretch gap-1 rounded-xl bg-white p-1 shadow-sm ring-1 ring-slate-200 sm:h-12 sm:w-auto sm:flex-row sm:items-center sm:justify-center">
+              <TabsList className="flex h-auto w-full flex-col items-stretch gap-1 rounded-xl bg-white p-1 shadow-sm ring-1 ring-line sm:h-12 sm:w-auto sm:flex-row sm:items-center sm:justify-center">
                 <TabsTrigger
                   value="solicitar"
-                  className="h-10 w-full min-w-0 justify-center gap-2 rounded-lg px-3 text-sm font-semibold data-[state=active]:bg-emerald-700 data-[state=active]:text-white sm:w-auto sm:px-5"
+                  className="h-11 w-full min-w-0 justify-center gap-2 rounded-lg px-3 text-sm font-semibold data-[state=active]:bg-forest data-[state=active]:text-white sm:h-10 sm:w-auto sm:px-5"
                 >
                   <Sparkles className="h-4 w-4 shrink-0" />
                   Solicitar cita
@@ -245,7 +259,7 @@ function AgendaApp() {
                 {showItinerantTab && (
                   <TabsTrigger
                     value="itinerantes"
-                    className="h-10 w-full min-w-0 justify-center gap-2 rounded-lg px-3 text-sm font-semibold data-[state=active]:bg-emerald-700 data-[state=active]:text-white sm:w-auto sm:px-5"
+                    className="h-11 w-full min-w-0 justify-center gap-2 rounded-lg px-3 text-sm font-semibold data-[state=active]:bg-forest data-[state=active]:text-white sm:h-10 sm:w-auto sm:px-5"
                   >
                     <CalendarClock className="h-4 w-4 shrink-0" />
                     Itinerantes
@@ -257,7 +271,7 @@ function AgendaApp() {
                 {showAdminTab && (
                   <TabsTrigger
                     value="admin"
-                    className="h-10 w-full min-w-0 justify-center gap-2 rounded-lg px-3 text-sm font-semibold data-[state=active]:bg-emerald-700 data-[state=active]:text-white sm:w-auto sm:px-5"
+                    className="h-11 w-full min-w-0 justify-center gap-2 rounded-lg px-3 text-sm font-semibold data-[state=active]:bg-forest data-[state=active]:text-white sm:h-10 sm:w-auto sm:px-5"
                   >
                     <ClipboardList className="h-4 w-4 shrink-0" />
                     Panel de Líderes
@@ -334,7 +348,7 @@ function AgendaApp() {
                   onUploadTempleTripFlyer={uploadTempleTripFlyer}
                 />
               ) : user ? (
-                <div className="mx-auto max-w-md rounded-2xl border border-emerald-900/10 bg-white p-8 text-center shadow-md">
+                <div className="mx-auto max-w-md rounded-2xl border border-line bg-white p-8 text-center shadow-md">
                   <h2 className="font-serif text-xl font-bold text-emerald-900">
                     Acceso restringido
                   </h2>
@@ -343,7 +357,7 @@ function AgendaApp() {
                       ? `La cuenta de ${profile.full_name} no tiene permisos de administración.`
                       : "Su cuenta no tiene permisos de administración."}
                   </p>
-                  <p className="mt-1 text-xs text-slate-400">
+                  <p className="mt-1 text-xs text-slate-500">
                     Rol actual: {role ? profileRoleLabels[role] : "Sin rol"}
                   </p>
                   <Button
@@ -356,13 +370,13 @@ function AgendaApp() {
                   </Button>
                 </div>
               ) : (
-                <div>
+                <div ref={leadersLoginRef} className="scroll-mt-6">
                   <AdminLogin onSignIn={signIn} />
                   <p className="mt-6 text-center text-sm text-slate-600">
                     <button
                       type="button"
                       onClick={() => setTab("solicitar")}
-                      className="font-medium text-emerald-700 underline-offset-4 transition hover:text-emerald-900 hover:underline"
+                      className="inline-flex min-h-11 items-center rounded-md px-2 py-1 text-sm font-semibold text-emerald-800 underline underline-offset-4 transition hover:text-emerald-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest focus-visible:ring-offset-2"
                     >
                       Volver a solicitar una cita
                     </button>
@@ -374,7 +388,7 @@ function AgendaApp() {
         </Tabs>
       </main>
 
-      <footer className="border-t border-slate-200 bg-white/60 pb-3 pt-4 text-center text-xs text-slate-500 sm:py-6">
+      <footer className="border-t border-line bg-white/80 pb-3 pt-4 text-center text-sm text-slate-500 sm:py-6">
         <div className="mx-auto flex max-w-4xl flex-col items-center gap-0.5 px-4 text-center sm:flex-row sm:flex-wrap sm:justify-center sm:gap-x-2 sm:px-6">
           <span className="break-words">
             © {new Date().getFullYear()} Centro de Historia Familiar · Estaca

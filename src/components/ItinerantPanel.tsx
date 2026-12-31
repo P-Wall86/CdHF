@@ -261,7 +261,7 @@ export default function ItinerantPanel({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-4 rounded-2xl border border-emerald-900/10 bg-white p-6 shadow-md sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-4 rounded-2xl border border-line bg-white p-6 shadow-md sm:flex-row sm:items-center sm:justify-between">
         <div className="space-y-1.5">
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-serif text-xl font-bold text-emerald-900">
@@ -313,8 +313,8 @@ export default function ItinerantPanel({
         />
       )}
 
-      <Card className="rounded-2xl border-slate-200 bg-white shadow-md">
-        <CardHeader className="border-b border-slate-100">
+      <Card className="rounded-2xl border-line bg-white shadow-md">
+        <CardHeader className="border-b border-line">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <CardTitle className="flex items-center gap-2 font-serif text-xl text-emerald-900">
@@ -384,8 +384,8 @@ export default function ItinerantPanel({
               Cargando itinerantes...
             </div>
           ) : appointments.length === 0 ? (
-            <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-slate-200 bg-slate-50/60 px-6 py-10 text-center">
-              <Inbox className="h-8 w-8 text-slate-400" />
+            <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-line bg-slate-50/60 px-6 py-10 text-center">
+              <Inbox className="h-8 w-8 text-slate-500" />
               <p className="font-medium text-slate-700">
                 No hay itinerantes registrados
               </p>
@@ -393,7 +393,7 @@ export default function ItinerantPanel({
                 <Button
                   type="button"
                   size="sm"
-                  className="mt-1 gap-2 bg-emerald-700 hover:bg-emerald-800"
+                  className="mt-1 gap-2"
                   onClick={handleNewRequest}
                 >
                   <Plus className="h-4 w-4" />
@@ -408,12 +408,12 @@ export default function ItinerantPanel({
                 return (
                   <li
                     key={appt.id}
-                    className="rounded-xl border border-slate-200 bg-slate-50/40 px-4 py-4"
+                    className="rounded-xl border border-line bg-slate-50/40 px-4 py-4"
                   >
                     <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                       <div className="space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
-                          <p className="font-semibold text-slate-800">
+                          <p className="font-semibold tabular-nums text-slate-800">
                             {formatDateDMY(appt.date)} · {appt.time.slice(0, 5)}
                           </p>
                           {appt.user_id === profile?.id && (
@@ -446,7 +446,7 @@ export default function ItinerantPanel({
                               <Button
                                 type="button"
                                 size="sm"
-                                className="h-8 gap-1 bg-emerald-700 text-xs hover:bg-emerald-800"
+                                className="gap-1.5"
                                 disabled={
                                   isActing ||
                                   (!onUpdateItinerant && !onCancelItinerant)
@@ -465,7 +465,7 @@ export default function ItinerantPanel({
                               type="button"
                               size="sm"
                               variant="outline"
-                              className="h-8 gap-1 border-rose-300 text-xs text-rose-700 hover:bg-rose-50"
+                              className="gap-1.5 border-rose-300 text-rose-700 hover:bg-rose-50"
                               disabled={
                                 isActing ||
                                 (!onUpdateItinerant && !onCancelItinerant)
@@ -555,7 +555,8 @@ export default function ItinerantPanel({
               </Button>
               <Button
                 type="submit"
-                className="h-11 w-full gap-2 bg-rose-600 text-white hover:bg-rose-700 sm:h-10 sm:w-auto"
+                variant="destructive"
+                className="h-11 w-full gap-2 sm:h-10 sm:w-auto"
                 disabled={reasonSubmitting}
               >
                 {reasonSubmitting ? (

@@ -7,9 +7,7 @@ type SavedBodyStyles = {
   bodyLeft: string;
   bodyRight: string;
   bodyWidth: string;
-  bodyTouchAction: string;
   htmlOverflow: string;
-  htmlTouchAction: string;
 };
 
 let activeLocks = 0;
@@ -32,20 +30,18 @@ function lockBackgroundScroll() {
       bodyLeft: body.style.left,
       bodyRight: body.style.right,
       bodyWidth: body.style.width,
-      bodyTouchAction: body.style.touchAction,
       htmlOverflow: html.style.overflow,
-      htmlTouchAction: html.style.touchAction,
     };
 
+    // Lock background scrolling without disabling touch-action, so pinch-zoom
+    // remains available on touch devices while a dialog is open.
     html.style.overflow = "hidden";
-    html.style.touchAction = "none";
     body.style.overflow = "hidden";
     body.style.position = "fixed";
     body.style.top = `-${savedScrollY}px`;
     body.style.left = "0";
     body.style.right = "0";
     body.style.width = "100%";
-    body.style.touchAction = "none";
   }
 
   activeLocks += 1;
@@ -67,9 +63,7 @@ function unlockBackgroundScroll() {
   body.style.left = savedStyles.bodyLeft;
   body.style.right = savedStyles.bodyRight;
   body.style.width = savedStyles.bodyWidth;
-  body.style.touchAction = savedStyles.bodyTouchAction;
   html.style.overflow = savedStyles.htmlOverflow;
-  html.style.touchAction = savedStyles.htmlTouchAction;
   savedStyles = null;
   window.scrollTo(0, savedScrollY);
 }

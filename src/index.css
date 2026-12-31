@@ -2,6 +2,21 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  --color-paper: #f7f6f2;
+  --color-surface: #ffffff;
+  --color-card-border: #c9c6be;
+  --color-input-border: #8f968f;
+  --color-forest: #1e4d3b;
+  --color-forest-hover: #15382b;
+  --color-header-subtitle: #e6efea;
+  --color-muted-text: #4a4f4a;
+  --color-unavailable-bg: #ecebe6;
+  --color-unavailable-text: #5c605c;
+  --color-destructive: #9f1239;
+  --color-destructive-hover: #881337;
+}
+
 @layer base {
   html,
   body,
@@ -9,7 +24,28 @@
     min-height: 100%;
   }
 
+  html {
+    scroll-behavior: smooth;
+  }
+
   body {
-    @apply bg-slate-50 font-sans text-slate-900 antialiased;
+    @apply bg-paper font-sans text-slate-900 antialiased;
+    font-size: 16px;
+    line-height: 1.5;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

@@ -608,10 +608,10 @@ function CdhfFields({
             return (
               <label
                 key={option.value}
-                className={`flex cursor-pointer items-center gap-2.5 rounded-xl border px-3 py-2.5 text-sm font-medium transition ${
+                className={`flex min-h-11 cursor-pointer items-center gap-2.5 rounded-xl border px-3 py-2.5 text-sm font-medium transition focus-within:outline-none focus-within:ring-2 focus-within:ring-forest focus-within:ring-offset-2 ${
                   checked
                     ? "border-emerald-600 bg-emerald-50 text-emerald-900"
-                    : "border-slate-200 bg-white text-slate-700 hover:border-emerald-300"
+                    : "border-line bg-white text-slate-700 hover:border-emerald-300"
                 } ${disabled ? "pointer-events-none opacity-60" : ""}`}
               >
                 <input
@@ -650,7 +650,7 @@ function CdhfFields({
                 </SelectContent>
               </Select>
               {errors.organization && (
-                <p className="text-xs text-rose-600">{errors.organization}</p>
+                <p className="text-sm text-rose-700">{errors.organization}</p>
               )}
             </div>
             <div className="space-y-2">
@@ -671,7 +671,7 @@ function CdhfFields({
                 Máximo {CDHF_MAX_PEOPLE} personas.
               </p>
               {errors.people_count && (
-                <p className="text-xs text-rose-600">{errors.people_count}</p>
+                <p className="text-sm text-rose-700">{errors.people_count}</p>
               )}
             </div>
           </div>
@@ -693,7 +693,7 @@ function CdhfFields({
             disabled={disabled}
           />
           {errors.full_name && (
-            <p className="text-xs text-rose-600">{errors.full_name}</p>
+            <p className="text-sm text-rose-700">{errors.full_name}</p>
           )}
         </div>
         <div className="space-y-2">
@@ -707,7 +707,7 @@ function CdhfFields({
             disabled={disabled}
           />
           {errors.phone && (
-            <p className="text-xs text-rose-600">{errors.phone}</p>
+            <p className="text-sm text-rose-700">{errors.phone}</p>
           )}
         </div>
       </div>
@@ -738,7 +738,7 @@ function CdhfFields({
           Cuenta LDS
         </Label>
         <div
-          className="space-y-2 rounded-xl border border-slate-200 bg-white p-3"
+          className="space-y-1 rounded-xl border border-line bg-white p-2"
           role="radiogroup"
           aria-label="Cuenta LDS"
         >
@@ -746,7 +746,7 @@ function CdhfFields({
             (choice) => (
               <label
                 key={choice}
-                className="flex cursor-pointer items-center gap-2.5 text-sm text-slate-700"
+                className="flex min-h-11 cursor-pointer items-center gap-2.5 rounded-lg px-2 py-2.5 text-sm text-slate-700 transition hover:bg-slate-50 focus-within:bg-slate-50 focus-within:outline-none focus-within:ring-2 focus-within:ring-forest"
               >
                 <input
                   type="radio"
@@ -767,13 +767,16 @@ function CdhfFields({
       <div className="space-y-4 rounded-2xl border border-slate-200 bg-slate-50/50 p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="space-y-0.5">
-            <Label className="flex items-center gap-1.5 text-[15px] font-semibold text-emerald-900">
+            <Label className="flex items-center gap-1.5 text-base font-semibold text-emerald-900">
               <CalendarDays className="h-4 w-4 text-emerald-700" />
               Turnos disponibles CdHF
             </Label>
           </div>
           {availabilityLoading && (
-            <span className="flex items-center gap-1 text-xs text-slate-500">
+            <span
+              role="status"
+              className="flex items-center gap-1.5 text-xs text-slate-500"
+            >
               <Loader2 className="h-3 w-3 animate-spin" />
               Verificando disponibilidad de horarios CdHF...
             </span>
@@ -828,9 +831,9 @@ function CdhfFields({
                       disabled={disabled || isUnavailable}
                       aria-pressed={isSelected}
                       onClick={() => handleDateSelect(dateKey)}
-                      className={`flex flex-col items-start rounded-xl border px-3 py-2 text-left transition ${
+                      className={`flex min-h-[68px] flex-col items-start rounded-xl border px-3 py-2 text-left tabular-nums transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest focus-visible:ring-offset-2 ${
                         isUnavailable
-                          ? "cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400"
+                          ? "cursor-not-allowed border-line bg-unavailable text-unavailable-foreground"
                           : isSelected
                             ? "border-emerald-700 bg-emerald-700 text-white shadow-sm"
                             : "border-emerald-200 bg-white text-emerald-900 hover:border-emerald-400 hover:bg-emerald-50"
@@ -839,7 +842,7 @@ function CdhfFields({
                       <span
                         className={`text-xs font-semibold ${
                           isUnavailable
-                            ? "text-slate-400"
+                            ? "text-unavailable-foreground"
                             : isSelected
                               ? "text-emerald-100"
                               : "text-emerald-700"
@@ -855,9 +858,9 @@ function CdhfFields({
                         {formatDateDMY(dateKey)}
                       </span>
                       <span
-                        className={`text-[11px] font-medium ${
+                        className={`text-xs font-medium ${
                           isUnavailable
-                            ? "text-rose-500/90"
+                            ? "text-rose-700"
                             : isSelected
                               ? "text-emerald-100"
                               : "text-emerald-700"
@@ -877,8 +880,8 @@ function CdhfFields({
           ))}
         </div>
         {errors.date && (
-          <div className="border-t border-slate-200 pt-3">
-            <p className="text-xs text-rose-600">{errors.date}</p>
+          <div className="border-t border-line pt-3">
+            <p className="text-sm text-rose-700">{errors.date}</p>
           </div>
         )}
       </div>
@@ -922,9 +925,9 @@ function CdhfFields({
                     disabled={disabled || isTaken}
                     aria-pressed={isSelected}
                     onClick={() => onPatch({ time: card.value })}
-                    className={`flex flex-col items-center rounded-xl border px-3 py-3 transition ${
+                    className={`flex min-h-[68px] flex-col items-center rounded-xl border px-3 py-3 tabular-nums transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest focus-visible:ring-offset-2 ${
                       isTaken
-                        ? "cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400"
+                        ? "cursor-not-allowed border-line bg-unavailable text-unavailable-foreground"
                         : isSelected
                           ? "border-emerald-700 bg-emerald-700 text-white shadow-sm"
                           : "border-emerald-300 bg-white text-emerald-900 hover:border-emerald-500 hover:bg-emerald-50"
@@ -934,9 +937,9 @@ function CdhfFields({
                       {card.title ? `${card.title} · ${card.label}` : card.label}
                     </span>
                     <span
-                      className={`text-[11px] font-medium ${
+                      className={`text-xs font-medium ${
                         isTaken
-                          ? "text-rose-500/90"
+                          ? "text-rose-700"
                           : isSelected
                             ? "text-emerald-100"
                             : "text-emerald-700"
@@ -954,7 +957,7 @@ function CdhfFields({
             </div>
           )}
           {errors.time && (
-            <p className="text-xs text-rose-600">{errors.time}</p>
+            <p className="text-sm text-rose-700">{errors.time}</p>
           )}
       </div>
     </div>
@@ -1480,17 +1483,17 @@ export default function RequestForm({
 
   return (
     <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
-      <TabsList className="mx-auto mb-6 grid h-12 w-full max-w-2xl grid-cols-2 rounded-xl bg-white p-1 shadow-sm ring-1 ring-slate-200">
+      <TabsList className="mx-auto mb-6 grid h-auto w-full max-w-2xl grid-cols-2 rounded-xl bg-white p-1 shadow-sm ring-1 ring-line">
         <TabsTrigger
           value="cdhf"
-          className="h-10 gap-2 rounded-lg px-3 text-sm font-semibold data-[state=active]:bg-emerald-700 data-[state=active]:text-white sm:px-4"
+          className="h-11 gap-2 rounded-lg px-3 text-sm font-semibold data-[state=active]:bg-forest data-[state=active]:text-white sm:h-10 sm:px-4"
         >
           <CalendarPlus className="h-4 w-4 shrink-0" />
           <span className="truncate">Solicitar turno</span>
         </TabsTrigger>
         <TabsTrigger
           value="manage"
-          className="h-10 gap-2 rounded-lg px-3 text-sm font-semibold data-[state=active]:bg-emerald-700 data-[state=active]:text-white sm:px-4"
+          className="h-11 gap-2 rounded-lg px-3 text-sm font-semibold data-[state=active]:bg-forest data-[state=active]:text-white sm:h-10 sm:px-4"
         >
           <Phone className="h-4 w-4 shrink-0" />
           <span className="truncate">Consultar turno</span>
@@ -1506,12 +1509,12 @@ export default function RequestForm({
                     <CheckCircle2 className="h-5 w-5 text-emerald-700" />
                     ¡Solicitud registrada!
                   </CardTitle>
-                  <CardDescription className="text-emerald-800/80">
+                  <CardDescription className="text-emerald-800">
                     Su turno del CdHF quedó pendiente de confirmación.
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-4">
-                  <div className="grid gap-3 rounded-xl border border-emerald-200 bg-white p-4 text-sm text-slate-700 sm:grid-cols-2">
+                  <div className="grid gap-3 rounded-xl border border-emerald-200 bg-white p-4 text-sm text-slate-700 tabular-nums sm:grid-cols-2">
                     <p>
                       <span className="text-slate-500">Nombre: </span>
                       <strong className="text-slate-800">
@@ -1571,7 +1574,7 @@ export default function RequestForm({
                       </strong>
                     </p>
                   </div>
-                  <p className="text-sm text-emerald-900/80">
+                  <p className="text-sm text-emerald-900">
                     Su turno quedó registrado como <strong>pendiente</strong> de
                     confirmación. Para consultar, modificar o cancelar su turno,
                     ingrese su número de teléfono en «Consultar turno».
@@ -1584,7 +1587,7 @@ export default function RequestForm({
                         rel="noopener noreferrer"
                         className={buttonVariants({
                           className:
-                            "gap-2 bg-emerald-700 text-white hover:bg-emerald-800",
+                            "gap-2",
                         })}
                       >
                         <MessageCircle className="h-4 w-4" />
@@ -1602,7 +1605,7 @@ export default function RequestForm({
                             : "default",
                           className: showDirectWhatsAppPrimary
                             ? "gap-2 border-emerald-300 text-emerald-800 hover:bg-emerald-100"
-                            : "gap-2 bg-emerald-700 text-white hover:bg-emerald-800",
+                            : "gap-2",
                         })}
                       >
                         <MessageCircle className="h-4 w-4" />
@@ -1629,14 +1632,14 @@ export default function RequestForm({
               </Card>
             )}
 
-            <Card className="rounded-2xl border-emerald-900/10 bg-white shadow-md">
-              <CardHeader className="border-b border-slate-100">
+            <Card className="rounded-2xl border-line bg-white shadow-md">
+              <CardHeader className="border-b border-line">
                 <CardTitle className="flex items-center gap-2 font-serif text-xl text-emerald-900">
                   <CalendarPlus className="h-5 w-5 text-emerald-700" />
                   Solicitar turno
                 </CardTitle>
                 <CardDescription>
-                  Reserve su turno presencial o por videollamada.
+                  Atención presencial o por videollamada.
                 </CardDescription>
               </CardHeader>
               <CardContent className="pt-6">
@@ -1662,13 +1665,13 @@ export default function RequestForm({
                   <ErrorMessage message={cdhfError} />
 
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                    <p className="text-xs text-slate-500">
+                    <p className="text-sm text-slate-500">
                       La solicitud quedará <strong>pendiente</strong> hasta ser
                       confirmada por un coordinador.
                     </p>
                     <Button
                       type="submit"
-                      className="gap-2 bg-emerald-700 hover:bg-emerald-800"
+                      className="gap-2"
                       disabled={cdhfSubmitting}
                     >
                       {cdhfSubmitting ? (
@@ -1692,8 +1695,8 @@ export default function RequestForm({
 
       <TabsContent value="manage">
         <div className="mx-auto w-full max-w-2xl space-y-6">
-            <Card className="rounded-2xl border-emerald-900/10 bg-white shadow-md">
-              <CardHeader className="border-b border-slate-100">
+            <Card className="rounded-2xl border-line bg-white shadow-md">
+              <CardHeader className="border-b border-line">
                 <CardTitle className="flex items-center gap-2 font-serif text-xl text-emerald-900">
                   <Phone className="h-5 w-5 text-emerald-700" />
                   Mis turnos
@@ -1718,7 +1721,7 @@ export default function RequestForm({
                       />
                       <Button
                         type="submit"
-                        className="gap-2 bg-emerald-700 hover:bg-emerald-800"
+                        className="gap-2"
                         disabled={lookupLoading}
                       >
                         {lookupLoading ? (
@@ -1748,11 +1751,11 @@ export default function RequestForm({
             ) : lookupAttempted && !lookupError && managedAppointments.length === 0 ? (
               <Card className="rounded-2xl border-slate-200 bg-white shadow-sm">
                 <CardContent className="flex flex-col items-center gap-2 p-8 text-center text-sm text-slate-600">
-                  <Search className="h-8 w-8 text-slate-400" />
+                  <Search className="h-8 w-8 text-slate-500" />
                   <p className="font-medium">
                     No se encontraron turnos para ese teléfono.
                   </p>
-                  <p className="text-xs text-slate-400">
+                  <p className="text-sm text-slate-500">
                     Verifique el número ingresado e intente nuevamente.
                   </p>
                 </CardContent>
@@ -1781,12 +1784,12 @@ export default function RequestForm({
                   return (
                     <Card
                       key={appointment.id}
-                      className="rounded-2xl border-emerald-900/10 bg-white shadow-md"
+                      className="rounded-2xl border-line bg-white shadow-md"
                     >
-                      <CardHeader className="border-b border-slate-100">
+                      <CardHeader className="border-b border-line">
                         <div className="flex flex-wrap items-start justify-between gap-2">
                           <div>
-                            <CardTitle className="font-serif text-xl text-emerald-900">
+                            <CardTitle className="font-serif text-xl tabular-nums text-emerald-900">
                               {formatDateDMY(appointment.date)} ·{" "}
                               {formatTime(appointment.time)} hs
                             </CardTitle>
@@ -1804,7 +1807,7 @@ export default function RequestForm({
                         </div>
                       </CardHeader>
                       <CardContent className="space-y-4 pt-6">
-                        <div className="grid gap-3 text-sm sm:grid-cols-2">
+                        <div className="grid gap-3 text-sm tabular-nums sm:grid-cols-2">
                           <p>
                             <span className="text-slate-500">Nombre: </span>
                             <span className="font-medium text-slate-800">
@@ -1902,7 +1905,7 @@ export default function RequestForm({
                                   <Edit3 className="h-5 w-5 text-emerald-700" />
                                   Modificar turno
                                 </h3>
-                                <p className="mt-1 text-sm text-slate-500">
+                                <p className="mt-1 text-sm text-slate-600">
                                   Actualice los datos de su turno y guarde los cambios.
                                 </p>
                               </div>
@@ -1927,7 +1930,7 @@ export default function RequestForm({
                               <div className="flex flex-wrap gap-2">
                                 <Button
                                   type="submit"
-                                  className="gap-2 bg-emerald-700 hover:bg-emerald-800"
+                                  className="gap-2"
                                   disabled={updateLoading}
                                 >
                                   {updateLoading ? (
@@ -1963,7 +1966,7 @@ export default function RequestForm({
                                   <XCircle className="h-5 w-5 text-rose-700" />
                                   Cancelar turno
                                 </h3>
-                                <p className="mt-1 text-sm text-rose-800/80">
+                                <p className="mt-1 text-sm text-rose-800">
                                   Indique el motivo de cancelación
                                 </p>
                               </div>
@@ -1988,7 +1991,8 @@ export default function RequestForm({
                               <div className="flex flex-wrap gap-2">
                                 <Button
                                   type="submit"
-                                  className="gap-2 bg-rose-600 text-white hover:bg-rose-700"
+                                  className="gap-2"
+                                  variant="destructive"
                                   disabled={cancelLoading}
                                 >
                                   {cancelLoading ? (

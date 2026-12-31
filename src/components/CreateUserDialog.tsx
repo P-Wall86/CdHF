@@ -159,7 +159,7 @@ export default function CreateUserDialog({
               disabled={loading}
               required
             />
-            <p className="text-xs text-slate-500">
+            <p className="text-sm text-slate-600">
               Letras, números, puntos, guiones o guiones bajos, sin espacios.
             </p>
           </div>
@@ -223,7 +223,7 @@ export default function CreateUserDialog({
                 ))}
               </SelectContent>
             </Select>
-            <p className="text-xs text-slate-500">
+            <p className="text-sm text-slate-600">
               Consultores y líderes T&HF pueden solicitar itinerantes;
               solo coordinación puede aprobarlos y gestionar el sistema.
             </p>
@@ -254,7 +254,7 @@ export default function CreateUserDialog({
             </Button>
             <Button
               type="submit"
-              className="gap-2 bg-emerald-700 hover:bg-emerald-800"
+              className="gap-2"
               disabled={loading}
             >
               {loading ? (
