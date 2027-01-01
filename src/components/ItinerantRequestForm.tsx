@@ -763,13 +763,10 @@ export default function ItinerantRequestForm({
                 className="scroll-mt-6 space-y-2.5 rounded-2xl border border-slate-200 bg-slate-50/50 p-4"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <Label
-                    htmlFor="itinerant-time"
-                    className="flex items-center gap-1.5 text-sm font-semibold text-emerald-900"
-                  >
+                  <span className="flex items-center gap-1.5 text-sm font-semibold text-emerald-900">
                     <Clock className="h-4 w-4 text-emerald-700" />
-                    Horarios del Itinerante
-                  </Label>
+                    Horario del Itinerante
+                  </span>
                   <span className="inline-flex items-center gap-1.5 rounded-full border border-teal-200 bg-teal-50 px-2.5 py-0.5 text-xs font-medium text-teal-800">
                     {selectedSeason === "winter" ? (
                       <Snowflake className="h-3.5 w-3.5" />
@@ -780,24 +777,38 @@ export default function ItinerantRequestForm({
                     {seasonRangeLabel}
                   </span>
                 </div>
-                <Select
-                  value={itinerantForm.time}
-                  onValueChange={(value) =>
-                    setItinerantField("time", value)
-                  }
-                  disabled={itinerantSubmitting}
-                >
-                  <SelectTrigger id="itinerant-time" className="bg-white">
-                    <SelectValue placeholder="Seleccione una fecha" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {seasonalSlots.map((slot) => (
-                      <SelectItem key={slot.value} value={slot.value}>
-                        {slot.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {seasonalSlots.map((slot) => {
+                    const isSelected = itinerantForm.time === slot.value;
+                    return (
+                      <button
+                        key={slot.value}
+                        type="button"
+                        disabled={itinerantSubmitting}
+                        aria-pressed={isSelected}
+                        onClick={() => setItinerantField("time", slot.value)}
+                        className={`flex min-h-[56px] flex-col items-center justify-center rounded-xl border px-3 py-3 tabular-nums transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60 ${
+                          isSelected
+                            ? "border-emerald-700 bg-emerald-700 text-white shadow-sm"
+                            : "border-emerald-300 bg-white text-emerald-900 hover:border-emerald-500 hover:bg-emerald-50"
+                        }`}
+                      >
+                        <span className="text-sm font-semibold">
+                          {slot.label}
+                        </span>
+                        <span
+                          className={`text-xs font-medium ${
+                            isSelected
+                              ? "text-emerald-100"
+                              : "text-emerald-700"
+                          }`}
+                        >
+                          {isSelected ? "Seleccionado" : "Disponible"}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
                 {itinerantErrors.time && (
                   <p className="text-xs text-rose-600">
                     {itinerantErrors.time}

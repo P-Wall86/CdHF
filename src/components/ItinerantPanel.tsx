@@ -35,7 +35,6 @@ import type {
   Profile,
   ProfileRole,
 } from "@/types/database";
-import { profileRoleLabels } from "@/utils/roles";
 import { formatDateDMY } from "@/utils/dates";
 import ItinerantRequestForm from "@/components/ItinerantRequestForm";
 import type {
@@ -261,46 +260,24 @@ export default function ItinerantPanel({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-4 rounded-2xl border border-line bg-white p-6 shadow-md sm:flex-row sm:items-center sm:justify-between">
-        <div className="space-y-1.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="font-serif text-xl font-bold text-emerald-900">
-              {profile?.full_name || "Sesión iniciada"}
-            </span>
-            <Badge
-              className="border-emerald-200 bg-emerald-50 text-emerald-800"
-              variant="outline"
-            >
-              {role
-                ? profileRoleLabels[role]
-                : isAdmin
-                  ? profileRoleLabels.admin
-                  : "Sin rol asignado"}
-            </Badge>
-          </div>
-          {profile?.unit && (
-            <p className="text-sm text-slate-600">{profile.unit}</p>
-          )}
+      {!isAdmin && (
+        <div className="flex justify-end">
+          <Button
+            type="button"
+            variant="outline"
+            className="gap-2 border-rose-300 text-rose-700 hover:bg-rose-50"
+            disabled={logoutLoading}
+            onClick={() => void handleLogout()}
+          >
+            {logoutLoading ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <LogOut className="h-4 w-4" />
+            )}
+            Cerrar sesión
+          </Button>
         </div>
-        {!isAdmin && (
-          <div className="flex flex-wrap gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              className="gap-2 border-rose-300 text-rose-700 hover:bg-rose-50"
-              disabled={logoutLoading}
-              onClick={() => void handleLogout()}
-            >
-              {logoutLoading ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <LogOut className="h-4 w-4" />
-              )}
-              Cerrar sesión
-            </Button>
-          </div>
-        )}
-      </div>
+      )}
 
       {canShowRequestForm && (
         <ItinerantRequestForm
@@ -508,11 +485,6 @@ export default function ItinerantPanel({
                 ? "Rechazar itinerante"
                 : "Cancelar itinerante"}
             </DialogTitle>
-            <DialogDescription>
-              {reasonTarget
-                ? `${reasonTarget.appointment.full_name} · ${formatDateDMY(reasonTarget.appointment.date)}. El registro se conservará con estado cancelado, el motivo indicado y la fecha quedará disponible nuevamente.`
-                : ""}
-            </DialogDescription>
           </DialogHeader>
 
           <form onSubmit={handleReasonSubmit} className="space-y-4">

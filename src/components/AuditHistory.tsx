@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Card,
   CardContent,
@@ -8,6 +8,13 @@ import {
 } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import {
   AlertCircle,
   ChevronLeft,
@@ -109,6 +116,13 @@ function actionBadgeClass(action: string): string {
 
 const PAGE_SIZE = 10;
 
+type SortOrder = "newest" | "oldest";
+
+function timestampOf(value: string): number {
+  const parsed = Date.parse(value);
+  return Number.isNaN(parsed) ? 0 : parsed;
+}
+
 export default function AuditHistory({
   logs,
   loading = false,
@@ -116,10 +130,19 @@ export default function AuditHistory({
   onRefresh,
 }: Props) {
   const [page, setPage] = useState(1);
-  const totalPages = Math.max(1, Math.ceil(logs.length / PAGE_SIZE));
+  const [sortOrder, setSortOrder] = useState<SortOrder>("newest");
+
+  const sortedLogs = useMemo(() => {
+    const direction = sortOrder === "newest" ? -1 : 1;
+    return [...logs].sort(
+      (a, b) => (timestampOf(a.created_at) - timestampOf(b.created_at)) * direction
+    );
+  }, [logs, sortOrder]);
+
+  const totalPages = Math.max(1, Math.ceil(sortedLogs.length / PAGE_SIZE));
   const currentPage = Math.min(page, totalPages);
   const startIndex = (currentPage - 1) * PAGE_SIZE;
-  const visibleLogs = logs.slice(startIndex, startIndex + PAGE_SIZE);
+  const visibleLogs = sortedLogs.slice(startIndex, startIndex + PAGE_SIZE);
 
   useEffect(() => {
     if (page > totalPages) setPage(totalPages);
@@ -134,29 +157,58 @@ export default function AuditHistory({
               <History className="h-5 w-5 text-emerald-700" />
               Historial
             </CardTitle>
-            <CardDescription>
-              {logs.length > 0
-                ? ` Mostrando ${startIndex + 1}-${startIndex + visibleLogs.length} de ${logs.length} eventos.`
+            <CardDescription className="tabular-nums">
+              {sortedLogs.length > 0
+                ? ` Mostrando ${startIndex + 1}-${startIndex + visibleLogs.length} de ${sortedLogs.length} eventos.`
                 : " Sin eventos disponibles."}
             </CardDescription>
           </div>
-          {onRefresh && (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="gap-2 border-emerald-300 text-emerald-800 hover:bg-emerald-50"
-              disabled={loading}
-              onClick={() => void onRefresh()}
-            >
-              {loading ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <RefreshCw className="h-4 w-4" />
-              )}
-              Actualizar
-            </Button>
-          )}
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+            <div className="w-full space-y-1 sm:w-56">
+              <label
+                htmlFor="audit-sort"
+                className="text-xs font-semibold uppercase tracking-wide text-slate-500"
+              >
+                Ordenar historial
+              </label>
+              <Select
+                value={sortOrder}
+                onValueChange={(value) => {
+                  setSortOrder(value as SortOrder);
+                  setPage(1);
+                }}
+              >
+                <SelectTrigger
+                  id="audit-sort"
+                  aria-label="Ordenar historial por antigüedad"
+                  className="bg-white"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="newest">Más recientes primero</SelectItem>
+                  <SelectItem value="oldest">Más antiguas primero</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            {onRefresh && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="gap-2 border-emerald-300 text-emerald-800 hover:bg-emerald-50 sm:mt-5"
+                disabled={loading}
+                onClick={() => void onRefresh()}
+              >
+                {loading ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <RefreshCw className="h-4 w-4" />
+                )}
+                Actualizar
+              </Button>
+            )}
+          </div>
         </div>
       </CardHeader>
 

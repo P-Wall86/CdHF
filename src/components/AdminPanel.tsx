@@ -55,6 +55,8 @@ import type {
   ItinerantAppointment,
   LdsAccountStatus,
   Modality,
+  Profile,
+  ProfileRole,
   TempleTrip,
 } from "@/types/database";
 import type {
@@ -77,6 +79,7 @@ import type {
 } from "@/hooks/useScheduleData";
 import CreateUserDialog from "@/components/CreateUserDialog";
 import AuditHistory from "@/components/AuditHistory";
+import SessionSummaryCard from "@/components/SessionSummaryCard";
 import { useAuditLogs } from "@/hooks/useAuditLogs";
 import { getCdhfTimeCardsForDate } from "@/utils/cdhfSlots";
 import {
@@ -119,7 +122,8 @@ interface Props {
   ) => Promise<ItinerantAppointmentsResult<ItinerantAppointment>>;
   onLogout: () => Promise<void> | void;
   isAdmin: boolean;
-  adminName?: string | null;
+  profile?: Profile | null;
+  role?: ProfileRole | null;
   onCreateUser: (input: CreateManagedUserInput) => Promise<AuthActionResult>;
   templeTrips: TempleTrip[];
   onCreateTempleTrip: (
@@ -438,7 +442,8 @@ export default function AdminPanel({
   onCancelItinerant,
   onLogout,
   isAdmin,
-  adminName,
+  profile = null,
+  role = null,
   onCreateUser,
   templeTrips,
   onCreateTempleTrip,
@@ -490,6 +495,7 @@ export default function AdminPanel({
   >(null);
   const [templeTripFlyerInputKey, setTempleTripFlyerInputKey] = useState(0);
   const templeTripFlyerInputRef = useRef<HTMLInputElement>(null);
+  const requestsSectionRef = useRef<HTMLDivElement | null>(null);
   const [templeTripDeleteTarget, setTempleTripDeleteTarget] =
     useState<TempleTrip | null>(null);
   const [templeTripDeleting, setTempleTripDeleting] = useState(false);
@@ -500,12 +506,6 @@ export default function AdminPanel({
     error: auditError,
     refresh: refreshAuditLogs,
   } = useAuditLogs(isAdmin);
-
-  const welcomeName = useMemo(() => {
-    const trimmed = adminName?.trim() ?? "";
-    if (!trimmed) return "Administrador";
-    return trimmed.split(/\s+/)[0] || "Administrador";
-  }, [adminName]);
 
   useEffect(() => {
     if (activeMonth < MIN_ADMIN_MONTH) {
@@ -1298,35 +1298,45 @@ export default function AdminPanel({
   const emptyScopeSuffix =
     monthFilter === ALL_MONTHS ? "" : ` para ${monthLabel(monthFilter)}`;
 
+  const scrollToRequestsSection = () => {
+    requestAnimationFrame(() => {
+      const section = requestsSectionRef.current;
+      if (!section) return;
+      const reduceMotion = window.matchMedia(
+        "(prefers-reduced-motion: reduce)"
+      ).matches;
+      section.scrollIntoView({
+        behavior: reduceMotion ? "auto" : "smooth",
+        block: "start",
+      });
+    });
+  };
+
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-2 text-base text-slate-500">
-          <span className="inline-flex h-2 w-2 rounded-full bg-emerald-500" />
-          <span>
-            ¡Hola,{" "}
-            <strong className="font-semibold text-emerald-800">
-              {welcomeName}
-            </strong>
-            !
-          </span>
-        </div>
-        <div className="flex flex-wrap gap-2">
+      <div className="flex flex-col items-center gap-3">
+        <SessionSummaryCard
+          profile={profile}
+          role={role}
+          isAdmin={isAdmin}
+          className="mx-auto w-full max-w-3xl"
+        />
+        <div className="mx-auto flex w-full flex-col items-center gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:justify-center">
           {isAdmin && (
             <Button
               variant="outline"
               size="sm"
-              className="gap-1 border-emerald-300 text-emerald-800 hover:bg-emerald-50"
+              className="w-full max-w-[16rem] gap-1.5 border-emerald-300 text-emerald-800 hover:bg-emerald-50 sm:w-auto"
               onClick={() => setCreateUserOpen(true)}
             >
-              <UserPlus className="h-4 w-4" />
+              <UserPlus className="h-4 w-4 shrink-0" />
               Crear usuario
             </Button>
           )}
           <Button
             variant="outline"
             size="sm"
-            className="gap-1 border-rose-300 text-rose-700 hover:bg-rose-50"
+            className="w-full max-w-[16rem] gap-1.5 border-rose-300 text-rose-700 hover:bg-rose-50 sm:w-auto"
             disabled={logoutLoading}
             onClick={() => void handleLogout()}
           >
@@ -1398,6 +1408,7 @@ export default function AdminPanel({
               onClick={() => {
                 setActiveView(card.key);
                 if (card.key === "historial") void refreshAuditLogs();
+                scrollToRequestsSection();
               }}
               className={`rounded-2xl border p-4 text-left shadow-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 sm:p-5 ${
                 isActive
@@ -1443,6 +1454,7 @@ export default function AdminPanel({
         })}
       </div>
 
+      <div ref={requestsSectionRef} className="scroll-mt-6">
       {isHistoryView ? (
         isAdmin ? (
           <AuditHistory
@@ -1589,6 +1601,7 @@ export default function AdminPanel({
           </CardContent>
         </Card>
       )}
+      </div>
 
       {isAdmin && (
         <Card className="rounded-2xl border-line bg-white shadow-md">

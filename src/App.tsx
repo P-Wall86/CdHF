@@ -339,7 +339,8 @@ function AgendaApp() {
                     await signOut();
                   }}
                   isAdmin={isAdmin}
-                  adminName={profile?.full_name ?? null}
+                  profile={profile}
+                  role={role}
                   onCreateUser={createManagedUser}
                   templeTrips={templeTrips}
                   onCreateTempleTrip={createTempleTrip}
